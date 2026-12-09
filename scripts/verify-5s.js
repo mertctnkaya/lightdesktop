@@ -124,6 +124,7 @@ if (fs.existsSync(esDir)) {
   for (const file of esFiles) {
     const src = fs.readFileSync(file, 'utf8');
     const dir = path.dirname(file);
+    const localImports = [];
     for (const m of src.matchAll(/^\s*import\s+\{([^}]+)\}\s+from\s+['"]([^'"]+)['"]/gm)) {
       const specifiers = m[1];
       const rel = m[2];
@@ -136,9 +137,22 @@ if (fs.existsSync(esDir)) {
         const clean = part.trim();
         if (!clean) continue;
         const origName = clean.split(/\s+as\s+/)[0].trim();
+        const asM = /\bas\s+([A-Za-z_$][\w$]*)$/.exec(clean);
+        localImports.push(asM ? asM[1] : origName);
         if (!targetExports.has(origName)) {
           fail(`Missing export '${origName}' in ${path.relative(ROOT, target)} (imported by ${path.relative(ROOT, file)})`);
         }
+      }
+    }
+    const stripped = src
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1 ')
+      .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
+    for (const localName of localImports) {
+      const incRe = new RegExp(`(?:\\+\\+|--)\\s*\\b${localName}\\b|\\b${localName}\\b\\s*(?:\\+\\+|--)`);
+      const assignRe = new RegExp(`(?<![.\\w$])\\b${localName}\\b\\s*(?:=|\\+=|-=|\\*=|\\/=)(?!=)`);
+      if (incRe.test(stripped) || assignRe.test(stripped)) {
+        fail(`Mutated ES import '${localName}' in ${path.relative(ROOT, file)}`);
       }
     }
   }

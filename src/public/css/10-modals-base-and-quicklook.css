@@ -506,7 +506,7 @@ dialog::backdrop {
 .ql-basket-badge {
   position: absolute;
   left: 16px;
-  bottom: 54px;
+  bottom: 74px;
   z-index: 6;
   display: inline-flex;
   align-items: center;
@@ -534,6 +534,270 @@ dialog::backdrop {
 }
 .ql-stage.dragging img, .ql-stage.dragging video {
   transition: none;
+}
+.ql-stage.rotating img, .ql-stage.rotating video {
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ql-stage video {
+  cursor: pointer;
+}
+.ql-video-osd {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.8);
+  z-index: 9;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(12, 12, 14, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.ql-video-osd.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.ql-video-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 28px 16px 12px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.5) 68%, transparent 100%);
+  user-select: none;
+  opacity: 1;
+  transition: opacity 0.22s ease;
+}
+.ql-video-bar.idle {
+  opacity: 0;
+  pointer-events: none;
+}
+.ql-vid-progress {
+  position: relative;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ql-vid-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  transition: height 0.12s ease;
+}
+.ql-vid-progress:hover .ql-vid-track,
+.ql-vid-progress.dragging .ql-vid-track {
+  height: 6px;
+}
+.ql-vid-buf {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: rgba(255, 255, 255, 0.26);
+  border-radius: 999px;
+  pointer-events: none;
+}
+.ql-vid-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: var(--accent);
+  border-radius: 999px;
+  pointer-events: none;
+}
+.ql-vid-thumb {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.12s ease;
+  pointer-events: none;
+}
+.ql-vid-progress:hover .ql-vid-thumb,
+.ql-vid-progress.dragging .ql-vid-thumb {
+  transform: translate(-50%, -50%) scale(1);
+}
+.ql-vid-hover-time {
+  position: absolute;
+  bottom: 18px;
+  left: 0%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(14, 14, 16, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 11px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+  white-space: nowrap;
+}
+.ql-vid-progress:hover .ql-vid-hover-time,
+.ql-vid-progress.dragging .ql-vid-hover-time {
+  opacity: 1;
+}
+.ql-vid-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ql-vid-left,
+.ql-vid-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ql-vid-icon {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #f3f4f6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.ql-vid-icon:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.ql-vid-icon.active {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+}
+.ql-vid-pill {
+  height: 26px;
+  min-width: 38px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ql-vid-pill:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.ql-vid-vol-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ql-vid-vol-track {
+  position: relative;
+  width: 64px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ql-vid-vol-track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+}
+.ql-vid-vol-fill {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: #fff;
+  pointer-events: none;
+}
+.ql-vid-time {
+  margin-left: 6px;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+}
+.ql-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid #353535;
+  border-radius: 5px;
+  background: #222;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.ql-inline-check:hover {
+  background: #2b2b2b;
+  border-color: #4a4a4a;
+}
+.ql-inline-check input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+#quicklook-dialog.ql-fullscreen,
+#quicklook-dialog:fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+  max-height: 100vh;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: #000;
+}
+#quicklook-dialog.ql-fullscreen .ql-header,
+#quicklook-dialog:fullscreen .ql-header {
+  display: none;
+}
+#quicklook-dialog.ql-fullscreen .ql-trim-bar,
+#quicklook-dialog:fullscreen .ql-trim-bar {
+  display: none;
+}
+#quicklook-dialog.ql-fullscreen .ql-stage-wrap,
+#quicklook-dialog.ql-fullscreen .ql-stage,
+#quicklook-dialog:fullscreen .ql-stage-wrap,
+#quicklook-dialog:fullscreen .ql-stage {
+  background: #000;
+  padding: 0;
 }
 
 .prompt-dialog { width: min(92vw, 440px); padding: 16px; }

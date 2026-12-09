@@ -107,6 +107,20 @@ function querySmartView(criteria = {}) {
     wheres.push('mtime >= ?');
     params.push(Date.now() - Number(criteria.withinDays) * 24 * 60 * 60 * 1000);
   }
+  if (criteria.dateMin && String(criteria.dateMin).trim()) {
+    const msMin = new Date(`${String(criteria.dateMin).trim()}T00:00:00`).getTime();
+    if (Number.isFinite(msMin)) {
+      wheres.push('mtime >= ?');
+      params.push(msMin);
+    }
+  }
+  if (criteria.dateMax && String(criteria.dateMax).trim()) {
+    const msMax = new Date(`${String(criteria.dateMax).trim()}T23:59:59.999`).getTime();
+    if (Number.isFinite(msMax)) {
+      wheres.push('mtime <= ?');
+      params.push(msMax);
+    }
+  }
   if (criteria.nameContains && String(criteria.nameContains).trim()) {
     wheres.push('name_lower LIKE ?');
     params.push(`%${String(criteria.nameContains).trim().toLowerCase()}%`);

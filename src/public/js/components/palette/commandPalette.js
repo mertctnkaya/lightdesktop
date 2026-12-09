@@ -5,10 +5,12 @@ import { renderBasket, toggleDualPane } from '../operations/basketAndDualPane.js
 import { toggleDragShelfVisible } from '../sidebar/dragShelf.js';
 import { openSettingsDialog } from '../settings/settingsAndWelcome.js';
 import { openActivityLogModal } from '../settings/activityLogModal.js';
+import { openFolderDiffModal } from '../operations/folderDiffModal.js';
+import { openFolderTreeModal } from '../operations/folderTreeModal.js';
 import { state } from '../../store/appState.js';
 import { toast } from '../shared/toast.js';
 import { openSmartView } from '../sidebar/smartViews.js';
-import { getFolderTitle, navigateTo } from '../navigation/tabsAndRouter.js';
+import { getActiveTab, getFolderTitle, navigateTo } from '../navigation/tabsAndRouter.js';
 import { QUICK_ICONS } from '../../constants/uiConstants.js';
 import { applySortAndFilter, updateStudioMatchPreview } from '../scroller/columnHeadersAndStudio.js';
 
@@ -37,6 +39,8 @@ function buildCommandPaletteEntries(rawQuery) {
     { icon: '🧬', title: 'Kopya Dosyaları Bul', sub: 'Birebir aynı dosyaları bul ve temizle', badge: 'Eylem', run: () => findAndRenderDuplicates(false) },
     { icon: '📏', title: 'Klasör Boyutlarını Hesapla', sub: 'Açık klasördeki alt klasör boyutlarını sırala', badge: 'Eylem', run: () => calculateCurrentFolderSizes(false) },
     { icon: '◫', title: 'Çift Panel Aç / Kapat (F3)', sub: 'Yan yana dosya yönetimi', badge: 'Eylem', run: toggleDualPane },
+    { icon: '⚖️', title: 'Klasör Karşılaştır / Fark Bul (Ctrl+Shift+D)', sub: 'Çift paneldeki veya seçeceğiniz iki klasör arasındaki farkları bul ve eşitle', badge: 'Eylem', run: () => openFolderDiffModal() },
+    { icon: '🌳', title: 'Klasör / Disk Ağacını Çıkar (Tree + Boyut)', sub: 'Açık klasörün isim ve boyut ağacını TXT olarak önizle ve kaydet', badge: 'Eylem', run: () => { const t = getActiveTab(); if (t && t.path && t.path !== 'PC' && t.path !== 'TRASH') openFolderTreeModal(t.path); else toast('Önce bir klasör veya sürücü açın', 'info'); } },
     { icon: '🧲', title: 'Geçici Yüzen Rafı Aç / Kapat (Ctrl+Shift+S)', sub: 'Dosyaları park edip başka klasöre taşı', badge: 'Eylem', run: () => toggleDragShelfVisible() },
     { icon: '🎯', title: 'Gelişmiş Filtre & Aralık Stüdyosu', sub: 'Numara, tarih, boyut ve RegExp filtresi', badge: 'Eylem', run: () => $('btn-range-studio')?.click() },
     { icon: '⚙️', title: 'Ayarlar Merkezi (Ctrl+,)', sub: 'Görünüm, medya ve Windows entegrasyonu', badge: 'Eylem', run: openSettingsDialog },

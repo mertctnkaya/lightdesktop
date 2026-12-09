@@ -422,4 +422,28 @@
   border-radius: 3px;
   padding: 0 5px;
 }
+.analyzer-subfolder-hint {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.analyzer-hint-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #4ea8ff;
+  text-decoration: underline;
+  font-size: inherit;
+  cursor: pointer;
+}
+.analyzer-hint-link:hover {
+  color: #7cc0ff;
+}
 

@@ -1,0 +1,75 @@
+  <!-- Klasör / Disk Ağacı (Tree + Boyut) Modalı -->
+  <dialog id="folder-tree-dialog" class="modal-dialog folder-tree-dialog" closedby="any" aria-labelledby="tree-modal-title">
+    <div class="props-head">
+      <div class="props-head-title">
+        <span class="props-icon">🌳</span>
+        <div>
+          <strong id="tree-modal-title">Klasör / Disk Ağacı (Tree + Boyut)</strong>
+          <div id="tree-target-path" class="muted-text"></div>
+        </div>
+      </div>
+      <button type="button" id="btn-tree-close" class="icon-btn" title="Kapat (Esc)">✕</button>
+    </div>
+
+    <div class="tree-options-bar">
+      <label class="tree-opt-inline">
+        <span>Derinlik:</span>
+        <select id="tree-max-depth" class="cmd-select" title="En fazla inilecek alt klasör derinliği">
+          <option value="3">3 düzey</option>
+          <option value="5">5 düzey</option>
+          <option value="8" selected>8 düzey (Önerilen)</option>
+          <option value="12">12 düzey</option>
+          <option value="20">20 düzey</option>
+          <option value="0">Sınırsız</option>
+        </select>
+      </label>
+      <label class="tree-opt-inline">
+        <span>Toplam Sınır:</span>
+        <select id="tree-max-entries" class="cmd-select" title="En fazla listelenecek toplam öğe sayısı">
+          <option value="1000">1.000 öğe</option>
+          <option value="5000" selected>5.000 öğe (Önerilen)</option>
+          <option value="15000">15.000 öğe</option>
+          <option value="50000">50.000 öğe</option>
+        </select>
+      </label>
+      <label class="tree-opt-inline">
+        <span>Klasör Başı:</span>
+        <select id="tree-max-per-dir" class="cmd-select" title="Tek bir klasörde gösterilecek en fazla öğe">
+          <option value="100">100 öğe</option>
+          <option value="250" selected>250 öğe</option>
+          <option value="1000">1.000 öğe</option>
+          <option value="0">Sınırsız</option>
+        </select>
+      </label>
+      <label class="tree-opt-check" title="node_modules, .git, dist, build, .venv vb. yazılım proje klasörlerini içeriğine girmeden atla">
+        <input type="checkbox" id="chk-tree-skip-noise" checked />
+        <span>Proje gürültüsünü atla</span>
+      </label>
+      <label class="tree-opt-check">
+        <input type="checkbox" id="chk-tree-dirs-only" />
+        <span>Sadece klasörler</span>
+      </label>
+      <div class="tree-opt-actions">
+        <button type="button" id="btn-tree-run" class="cmd-btn primary">🔄 Oluştur</button>
+        <button type="button" id="btn-tree-cancel" class="cmd-btn danger-hover hidden">⏹ Durdur</button>
+      </div>
+    </div>
+
+    <div id="tree-progress-bar" class="tree-progress-bar hidden">
+      <div class="diff-progress-spinner"></div>
+      <span id="tree-progress-text">Ağaç oluşturuluyor...</span>
+    </div>
+
+    <div class="tree-preview-wrap">
+      <textarea id="tree-preview-text" class="tree-preview-text" readonly spellcheck="false" placeholder="Ağaç çıktısı burada görünecek..."></textarea>
+    </div>
+
+    <div class="props-footer">
+      <span id="tree-summary-info" class="muted-text" style="font-size:12px;">Hazır</span>
+      <div class="diff-footer-btns">
+        <button type="button" id="btn-tree-copy" class="cmd-btn" disabled>📋 Kopyala</button>
+        <button type="button" id="btn-tree-save-as" class="cmd-btn primary" disabled>💾 Farklı Kaydet (.txt)</button>
+        <button type="button" id="btn-tree-done" class="cmd-btn">✓ Kapat</button>
+      </div>
+    </div>
+  </dialog>

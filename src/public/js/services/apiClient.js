@@ -62,10 +62,15 @@ async function api(url, opts = {}) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const msg = data.error || `HTTP ${res.status}`;
-        if (res.status !== 500 && !opts.silentErrors && !String(url).startsWith('/api/errors')) {
+        const isExpectedFsError = res.status === 404 && data && ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(data.code);
+        const isExpectedUiPrompt = Boolean(data && data.code === 'FFMPEG_MISSING');
+        if (res.status !== 500 && !isExpectedFsError && !isExpectedUiPrompt && !opts.silentErrors && !String(url).startsWith('/api/errors')) {
           reportClientError(url, msg);
         }
-        throw new Error(msg);
+        const apiErr = new Error(msg);
+        apiErr.code = data?.code || '';
+        apiErr.data = data;
+        throw apiErr;
       }
       return data;
     } catch (err) {

@@ -33,6 +33,10 @@ namespace LightDesktopHost
         private NamedPipeServerStream pipeServer;
         private EventWaitHandle readyEvent;
         private bool pipeStopping;
+        private bool isHostFullscreen;
+        private FormBorderStyle prevBorderStyle = FormBorderStyle.Sizable;
+        private FormWindowState prevWindowState = FormWindowState.Normal;
+        private Rectangle prevBounds;
         public bool EnablePipeServer = true;
 
         public WebView2WindowForm(string url, string cacheRoot, Action<string> onFallbackRequested, Task<string> urlTask = null)
@@ -116,9 +120,42 @@ namespace LightDesktopHost
 
         private void ScheduleSaveBounds()
         {
-            if (this.WindowState != FormWindowState.Normal) return;
+            if (isHostFullscreen || this.WindowState != FormWindowState.Normal) return;
             saveBoundsTimer.Stop();
             saveBoundsTimer.Start();
+        }
+
+        private void ApplyWebViewFullScreen(bool enter)
+        {
+            if (this.InvokeRequired)
+            {
+                this.BeginInvoke(new Action<bool>(ApplyWebViewFullScreen), enter);
+                return;
+            }
+            if (enter && !isHostFullscreen)
+            {
+                prevBorderStyle = this.FormBorderStyle;
+                prevWindowState = this.WindowState;
+                prevBounds = this.Bounds;
+                isHostFullscreen = true;
+                if (this.WindowState == FormWindowState.Maximized)
+                {
+                    this.WindowState = FormWindowState.Normal;
+                }
+                this.FormBorderStyle = FormBorderStyle.None;
+                this.WindowState = FormWindowState.Maximized;
+            }
+            else if (!enter && isHostFullscreen)
+            {
+                isHostFullscreen = false;
+                this.FormBorderStyle = prevBorderStyle;
+                this.WindowState = prevWindowState;
+                if (prevWindowState == FormWindowState.Normal && prevBounds.Width >= 500 && prevBounds.Height >= 360)
+                {
+                    this.Bounds = prevBounds;
+                }
+                NativeWin32.EnableDarkTitleBar(this.Handle);
+            }
         }
 
         private void SaveCurrentBounds()
@@ -231,6 +268,11 @@ namespace LightDesktopHost
                     }
                 };
 
+                webView.CoreWebView2.ContainsFullScreenElementChanged += delegate
+                {
+                    ApplyWebViewFullScreen(webView.CoreWebView2.ContainsFullScreenElement);
+                };
+
                 webView.CoreWebView2.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs ev)
                 {
                     HostLogger.Log("WebView2 ProcessFailed: " + ev.ProcessFailedKind + " | Reason=" + ev.Reason);
@@ -286,6 +328,13 @@ namespace LightDesktopHost
                 Dictionary<string, object> msg = js.Deserialize<Dictionary<string, object>>(rawJson);
                 if (msg == null || !msg.ContainsKey("type")) return;
                 string type = Convert.ToString(msg["type"]);
+
+                if (string.Equals(type, "setFullscreen", StringComparison.Ordinal))
+                {
+                    bool enabled = msg.ContainsKey("enabled") && Convert.ToBoolean(msg["enabled"]);
+                    ApplyWebViewFullScreen(enabled);
+                    return;
+                }
 
                 if (string.Equals(type, "startNativeFileDrag", StringComparison.Ordinal))
                 {

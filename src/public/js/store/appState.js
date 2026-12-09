@@ -28,6 +28,8 @@ const state = {
   // Pano & Sepet
   clipboard: { op: null, paths: [] },
   basket: new Map(), // path -> item
+  basketSelectedPaths: new Set(),
+  basketLastClickedIdx: -1,
 
   // Arama
   searchTimer: null,
@@ -50,6 +52,7 @@ const state = {
   qlPanX: 0,
   qlPanY: 0,
   qlBrightness: 100,
+  qlRotateDeg: 0,
   lastClickPath: '',
   lastClickTime: 0,
   lastActivatedPath: '',
@@ -93,7 +96,7 @@ const state = {
     foldersFirst: true,
     showExtensions: true,
     compactSidebar: false,
-    defaultViewMode: 'last', // last | list | dense | compact | tiles | grid-sm | grid | grid-lg | grid-xl
+    defaultViewMode: 'list', // list | dense | compact | tiles | grid-sm | grid | grid-lg | grid-xl | last
     rememberFolderView: true,
     startupMode: 'pc', // pc | last | custom
     startupPath: '',
@@ -108,6 +111,8 @@ const state = {
     trimSaveDir: '',
     videoAutoplay: true,
     videoLoop: false,
+    videoDblClickFullscreen: false,
+    analyzerSubfolderDrilldown: true,
   },
 };
 

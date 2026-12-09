@@ -56,6 +56,7 @@ function opIconForType(op) {
   if (op === 'folderSizes') return '📏';
   if (op === 'analyze') return '📊';
   if (op === 'index') return '⚡';
+  if (op === 'diffSync') return '⚖️';
   return '⚙️';
 }
 

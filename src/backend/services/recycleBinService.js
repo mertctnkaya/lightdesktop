@@ -168,11 +168,68 @@ async function restoreFromRecycleBin(rPaths = [], { recordUndo = true } = {}) {
   return { ok: errors.length === 0 || restored.length > 0, restored, errors };
 }
 
+async function removePathWithRetry(targetPath, recursive = true) {
+  const clearRo = () => { try { fs.chmodSync(targetPath, 0o666); } catch {} };
+  await releaseOpenStreamsForPaths([targetPath]);
+  clearRo();
+
+  const delays = [0, 140, 280, 500, 800, 1200];
+  let lastErr = null;
+  for (const delay of delays) {
+    if (delay > 0) {
+      await new Promise((r) => setTimeout(r, delay));
+      await releaseOpenStreamsForPaths([targetPath]);
+      clearRo();
+    }
+    try {
+      await fsp.rm(targetPath, { recursive, force: true, maxRetries: 2, retryDelay: 80 });
+      if (!fs.existsSync(targetPath)) return;
+    } catch (err) {
+      lastErr = err;
+      if (!err || (err.code !== 'EBUSY' && err.code !== 'EPERM' && err.code !== 'EACCES')) {
+        throw err;
+      }
+    }
+  }
+
+  try {
+    await runPowerShellEnv(
+      `
+      $ErrorActionPreference = 'Stop'
+      $p = $env:LD_DEL_TARGET
+      if (Test-Path -LiteralPath $p) {
+        try {
+          $item = Get-Item -LiteralPath $p -Force
+          if ($null -ne $item) { $item.Attributes = 'Normal' }
+        } catch {}
+        if (Test-Path -LiteralPath $p -PathType Leaf) {
+          try {
+            [System.IO.File]::Delete($p)
+          } catch {
+            Remove-Item -LiteralPath $p -Force
+          }
+        } else {
+          Remove-Item -LiteralPath $p -Recurse -Force
+        }
+      }
+      `,
+      { LD_DEL_TARGET: targetPath },
+      10000
+    );
+    if (!fs.existsSync(targetPath)) return;
+  } catch {}
+  throw new Error(`Dosya kilitli (başka bir işlem veya önizleme kullanıyor): ${path.basename(targetPath)}${lastErr ? ` (${lastErr.code || lastErr.message})` : ''}`);
+}
+
 async function deleteFromRecycleBin(rPaths = []) {
+  const resolvedList = (rPaths || []).filter(Boolean).map((p) => path.resolve(p));
+  try { idx.cancelThumbQueue(); } catch {}
+  if (resolvedList.length > 0) {
+    await releaseOpenStreamsForPaths(resolvedList);
+  }
   let deleted = 0;
   const errors = [];
-  for (const rawPath of rPaths) {
-    const rPath = path.resolve(rawPath);
+  for (const rPath of resolvedList) {
     const iPath = getTrashMetaPath(rPath);
     try {
       let protectedOrig = '';
@@ -186,11 +243,11 @@ async function deleteFromRecycleBin(rPaths = []) {
         if (protectedOrig && isPathProtected(protectedOrig)) {
           await moveToProtectedVault(rPath, 'trash-delete', protectedOrig);
         } else {
-          await fsp.rm(rPath, { recursive: true, force: true });
+          await removePathWithRetry(rPath, true);
         }
       }
       if (iPath && fs.existsSync(iPath)) {
-        await fsp.rm(iPath, { force: true });
+        await removePathWithRetry(iPath, false);
       }
       deleted++;
     } catch (err) {
@@ -220,6 +277,35 @@ function getWarmRecycleWorker() {
     $OutputEncoding = [System.Text.Encoding]::UTF8
     try { [Console]::InputEncoding = [System.Text.Encoding]::UTF8; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
     Add-Type -AssemblyName Microsoft.VisualBasic
+    $script:ldShell = $null
+    function Move-ToRecycleBinSafe($p, $isDir) {
+      try {
+        if ($isDir) {
+          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        } else {
+          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        }
+        return
+      } catch {
+        $firstErr = $_.Exception.Message
+        try {
+          if ($null -eq $script:ldShell) { $script:ldShell = New-Object -ComObject Shell.Application }
+          $rb = $script:ldShell.NameSpace(10)
+          if ($null -ne $rb) {
+            $rb.MoveHere($p, 0x414)
+            for ($w = 0; $w -lt 150; $w++) {
+              if (-not (Test-Path -LiteralPath $p)) { return }
+              Start-Sleep -Milliseconds 100
+            }
+          }
+        } catch {}
+        if (-not (Test-Path -LiteralPath $p)) { return }
+        if ($firstErr -match 'Win32') {
+          throw "Bu öğe (uzun yol veya sembolik bağlantı nedeniyle) Geri Dönüşüm Kutusu'na taşınamadı. Kalıcı silmek için Shift+Del kullanabilirsiniz."
+        }
+        throw $firstErr
+      }
+    }
     [Console]::Out.WriteLine('READY')
     [Console]::Out.Flush()
     while ($null -ne ($line = [Console]::In.ReadLine())) {
@@ -231,10 +317,10 @@ function getWarmRecycleWorker() {
         foreach ($p in $req.paths) {
           try {
             if (Test-Path -LiteralPath $p -PathType Container) {
-              [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
+              Move-ToRecycleBinSafe $p $true
               $ok.Add($p)
             } elseif (Test-Path -LiteralPath $p -PathType Leaf) {
-              [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
+              Move-ToRecycleBinSafe $p $false
               $ok.Add($p)
             } else {
               $err.Add(@{ path = $p; message = 'Dosya veya klasör bulunamadı' })
@@ -362,6 +448,7 @@ module.exports = {
   restoreFromRecycleBin,
   deleteFromRecycleBin,
   emptyRecycleBin,
+  removePathWithRetry,
   getWarmRecycleWorker,
   sendPathsToRecycleBin,
   getLastKnownTrashCount,

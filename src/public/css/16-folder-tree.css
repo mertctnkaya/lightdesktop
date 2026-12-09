@@ -1,0 +1,78 @@
+/* Klasör / Disk Ağacı (Tree + Boyut) Modalı */
+.folder-tree-dialog {
+  width: min(920px, 94vw);
+  height: min(84vh, 780px);
+  max-width: 95vw;
+  max-height: 90vh;
+  padding: 0;
+}
+.folder-tree-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.tree-options-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: #212121;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.tree-opt-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+}
+.tree-opt-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  cursor: pointer;
+}
+.tree-opt-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tree-progress-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 16px;
+  background: rgba(0, 120, 212, 0.14);
+  border-bottom: 1px solid rgba(0, 120, 212, 0.35);
+  font-size: 12px;
+  color: #cfe6ff;
+}
+.tree-preview-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 10px 14px;
+  background: #141414;
+}
+.tree-preview-text {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: 1px solid #2e2e2e;
+  border-radius: 6px;
+  background: #111111;
+  color: #e6edf3;
+  padding: 12px 14px;
+  font-family: "Cascadia Code", "Consolas", "Courier New", monospace;
+  font-size: 12.5px;
+  line-height: 1.48;
+  white-space: pre;
+  overflow: auto;
+  outline: none;
+  user-select: text;
+}
+.tree-preview-text:focus {
+  border-color: var(--accent);
+}

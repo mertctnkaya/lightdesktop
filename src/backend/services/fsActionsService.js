@@ -11,7 +11,7 @@ const { markDirMutated, markDirsMutated, makeUniquePath } = require('./mutationT
 const { releaseOpenStreamsForPaths } = require('./streamRegistry');
 const { pushUndoEntry, getUndoSummary } = require('./undoService');
 const { createTransferJob, processTransferQueue } = require('./transferEngine');
-const { sendPathsToRecycleBin, getLastKnownTrashCount } = require('./recycleBinService');
+const { sendPathsToRecycleBin, removePathWithRetry, getLastKnownTrashCount } = require('./recycleBinService');
 const { applySystemIntegration } = require('./windowsIntegrationService');
 const { recordAppError } = require('./loggerService');
 const { isPathProtected, moveToProtectedVault } = require('./protectedVaultService');
@@ -154,7 +154,7 @@ async function handleFsAction(body) {
             if (isPathProtected(resolved)) {
               await moveToProtectedVault(resolved, 'permanent-delete');
             } else {
-              await fsp.rm(resolved, { recursive: true, force: true });
+              await removePathWithRetry(resolved, true);
             }
             idx.removeIndexedPath(resolved);
           }

@@ -4,11 +4,12 @@ import { $ } from '../../utils/dom.js';
 import { toast } from '../shared/toast.js';
 import { api } from '../../services/apiClient.js';
 import { getActiveTab, navigateTo, updateTrashBadge, updateUndoButton } from '../navigation/tabsAndRouter.js';
-import { showPromptModal } from '../shared/promptModal.js';
+import { showPromptModal, showTransferConflictModal } from '../shared/promptModal.js';
 import { getSelectedItems, updateDualSelectionDomInPlace, updateStatusCounts, updateToolbarButtons } from '../scroller/selectionAndMarquee.js';
-import { navigateDual, renderBasket } from './basketAndDualPane.js';
+import { navigateDual, renderBasket, syncRenamedPathsInBasket } from './basketAndDualPane.js';
 import { openProcessModal } from './processAndErrorCenter.js';
-import { releaseQuickLookMedia } from '../quicklook/quicklookViewer.js';
+import { closeQuickLook, releaseQuickLookMedia } from '../quicklook/quicklookViewer.js';
+import { cancelPendingThumbs } from '../scroller/thumbLoaderAndStoryboard.js';
 import { renderVirtualList } from '../scroller/virtualScroller.js';
 import { recordRecentTransferTarget } from '../sidebar/treeAndDashboard.js';
 
@@ -50,11 +51,12 @@ async function createNewFolder() {
 }
 
 async function renameSelected(overrideItems = null) {
-  const sel = overrideItems || getSelectedItems();
+  const sel = Array.isArray(overrideItems) ? overrideItems : getSelectedItems();
   if (sel.length === 0) return;
   if (sel.length > 1) return batchRenameSelected(sel);
 
   const item = sel[0];
+  if (!item || !item.path) return;
   const res = await showPromptModal({
     title: 'Yeniden Adlandır',
     fields: [{ name: 'newName', label: 'Yeni Ad', value: item.name }],
@@ -63,6 +65,7 @@ async function renameSelected(overrideItems = null) {
   if (!res || !res.newName.trim() || res.newName.trim() === item.name) return;
   try {
     const actRes = await api('/api/fs/action', { method: 'POST', body: JSON.stringify({ action: 'rename', path: item.path, newName: res.newName.trim() }) });
+    if (actRes && actRes.path) syncRenamedPathsInBasket([{ from: item.path, to: actRes.path }]);
     if (actRes.undoSummary) updateUndoButton(actRes.undoSummary);
     navigateTo(getActiveTab().path, { pushHistory: false, forceRefresh: true, preserveScroll: true });
     if (state.dualOpen && state.dualPath) navigateDual(state.dualPath, false);
@@ -102,7 +105,7 @@ async function batchRenameSelected(items) {
 
 async function deleteSelected(permanent = false, overridePaths = null, extraOpts = {}) {
   const tab = getActiveTab();
-  const paths = overridePaths || Array.from(state.selectedPaths);
+  const paths = Array.isArray(overridePaths) ? overridePaths : Array.from(state.selectedPaths);
   if (paths.length === 0) return null;
 
   if (tab && tab.path === 'TRASH' && !overridePaths) {
@@ -161,6 +164,11 @@ async function deleteSelected(permanent = false, overridePaths = null, extraOpts
     return { ok: true, optimistic: true };
   }
 
+  if (permanent) {
+    cancelPendingThumbs();
+    if ($('quicklook-dialog')?.open) closeQuickLook();
+    else releaseQuickLookMedia();
+  }
   try {
     const res = await api('/api/fs/action', {
       method: 'POST',
@@ -180,7 +188,7 @@ async function deleteSelected(permanent = false, overridePaths = null, extraOpts
 }
 
 async function restoreFromTrash(overridePaths = null) {
-  const paths = overridePaths || Array.from(state.selectedPaths);
+  const paths = Array.isArray(overridePaths) ? overridePaths : Array.from(state.selectedPaths);
   if (paths.length === 0) return;
   try {
     const res = await api('/api/trash/restore', {
@@ -202,7 +210,7 @@ async function restoreFromTrash(overridePaths = null) {
 }
 
 async function deleteFromTrash(overridePaths = null) {
-  const paths = overridePaths || Array.from(state.selectedPaths);
+  const paths = Array.isArray(overridePaths) ? overridePaths : Array.from(state.selectedPaths);
   if (paths.length === 0) return null;
   const confirmRes = await showPromptModal({
     title: 'Çöp Kutusundan Kalıcı Olarak Sil',
@@ -210,6 +218,10 @@ async function deleteFromTrash(overridePaths = null) {
     okText: 'Kalıcı Sil',
   });
   if (!confirmRes) return null;
+  cancelPendingThumbs();
+  if ($('quicklook-dialog')?.open) closeQuickLook();
+  else releaseQuickLookMedia();
+  await new Promise((r) => setTimeout(r, 65));
   try {
     const res = await api('/api/trash/delete', {
       method: 'POST',
@@ -236,6 +248,10 @@ async function emptyTrash() {
     okText: 'Tümünü Kalıcı Sil',
   });
   if (!confirmRes) return;
+  cancelPendingThumbs();
+  if ($('quicklook-dialog')?.open) closeQuickLook();
+  else releaseQuickLookMedia();
+  await new Promise((r) => setTimeout(r, 65));
   try {
     const res = await api('/api/trash/empty', { method: 'POST', body: '{}' });
     updateTrashBadge(0);
@@ -317,25 +333,50 @@ async function pasteToCurrentFolder(overrideDestDir = null) {
   toast('Panoda yapıştırılacak dosya yok', 'info');
 }
 
-async function enqueueTransfer(op, sources, destDir) {
+async function enqueueTransfer(op, sources, destDir, opts = {}) {
   try {
+    let conflict = opts.conflict || '';
+    if (!conflict && (op === 'copy' || op === 'move') && Array.isArray(sources) && sources.length > 0 && destDir) {
+      try {
+        const chk = await api('/api/transfer/check-conflicts', {
+          method: 'POST',
+          body: JSON.stringify({ sources, destDir }),
+          silentErrors: true,
+        });
+        if (chk && chk.hasConflicts) {
+          if (chk.conflictingFiles === 0) {
+            conflict = 'skip';
+            toast(`📂 Hedef klasörle birleştiriliyor (${chk.newFiles} yeni dosya)`);
+          } else {
+            const chosen = await showTransferConflictModal({ op, destDir, check: chk });
+            if (!chosen) return false;
+            conflict = chosen;
+          }
+        }
+      } catch {}
+    }
+    if (!conflict) conflict = 'rename';
+
     if ((op === 'move' || op === 'copy') && destDir) {
       recordRecentTransferTarget(destDir);
     }
     const res = await api('/api/transfer/enqueue', {
       method: 'POST',
-      body: JSON.stringify({ op, sources, destDir, conflict: 'rename' }),
+      body: JSON.stringify({ op, sources, destDir, conflict }),
     });
-    if (op === 'move' && Array.isArray(sources)) {
+    if ((op === 'move' || op === 'copy') && Array.isArray(sources)) {
       let removedFromBasket = false;
       for (const p of sources) {
         if (state.basket.delete(p)) removedFromBasket = true;
+        state.basketSelectedPaths.delete(p);
       }
       if (removedFromBasket) renderBasket();
     }
     openProcessModal(res.job?.id || null);
+    return true;
   } catch (err) {
     toast(err.message, 'error');
+    return false;
   }
 }
 

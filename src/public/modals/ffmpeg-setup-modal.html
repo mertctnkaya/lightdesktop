@@ -1,0 +1,63 @@
+  <!-- FFmpeg Kurulum ve Rehber Modalı -->
+  <dialog id="ffmpeg-setup-dialog" class="modal-dialog ffmpeg-setup-dialog" closedby="any" aria-labelledby="ffmpeg-modal-title">
+    <div class="props-head">
+      <div class="props-head-title">
+        <span class="props-icon">🎬</span>
+        <div>
+          <strong id="ffmpeg-modal-title">FFmpeg Gerekli (Kayıpsız Video Kırpma)</strong>
+          <div id="ffmpeg-modal-subtitle" class="muted-text">Videoyu yeniden kodlamadan saniyeler içinde kırpmak için FFmpeg gereklidir</div>
+        </div>
+      </div>
+      <button type="button" id="btn-ffmpeg-close" class="icon-btn" title="Kapat (Esc)">✕</button>
+    </div>
+
+    <div class="ffmpeg-body">
+      <div id="ffmpeg-status-banner" class="ffmpeg-status-banner is-missing">
+        FFmpeg sistemde bulunamadı. Aşağıdan tek tıkla otomatik kurabilir veya manuel kurulum adımlarını izleyebilirsiniz.
+      </div>
+
+      <div class="ffmpeg-card primary-card">
+        <div class="ffmpeg-card-title">⚡ Önerilen: Tek Tıkla Otomatik Kurulum</div>
+        <p class="ffmpeg-card-desc">
+          LightDesktop, resmi Windows derlemesini (<code>gyan.dev</code>) yalnızca kullanıcı klasörünüze
+          (<code>%LOCALAPPDATA%\LightDesktopCache\bin\ffmpeg.exe</code>) indirir. Yönetici izni veya yeniden başlatma gerektirmez.
+        </p>
+        <div class="ffmpeg-auto-actions">
+          <button type="button" id="btn-ffmpeg-auto-install" class="cmd-btn primary">⬇️ FFmpeg'i Otomatik İndir ve Kur (~90 MB)</button>
+          <button type="button" id="btn-ffmpeg-cancel-install" class="cmd-btn danger-hover hidden">⏹ İptal</button>
+        </div>
+        <div id="ffmpeg-progress-wrap" class="ffmpeg-progress-wrap hidden">
+          <div class="ffmpeg-progress-track">
+            <div id="ffmpeg-progress-fill" class="ffmpeg-progress-fill"></div>
+          </div>
+          <div id="ffmpeg-progress-text" class="ffmpeg-progress-text">Hazırlanıyor...</div>
+        </div>
+      </div>
+
+      <div class="ffmpeg-card">
+        <div class="ffmpeg-card-title">🛠️ Alternatif: Manuel Kurulum Rehberi</div>
+        <div class="ffmpeg-manual-step">
+          <div class="ffmpeg-step-lbl">1) Terminal / PowerShell ile Hızlı Kurulum (Winget):</div>
+          <div class="ffmpeg-cmd-row">
+            <code id="ffmpeg-winget-cmd">winget install --id Gyan.FFmpeg -e</code>
+            <button type="button" id="btn-ffmpeg-copy-cmd" class="cmd-btn">📋 Kopyala</button>
+          </div>
+        </div>
+        <div class="ffmpeg-manual-step">
+          <div class="ffmpeg-step-lbl">2) veya ZIP Olarak İndirip Kurun:</div>
+          <div class="ffmpeg-links-row">
+            <a class="cmd-btn ffmpeg-link-btn" href="https://www.gyan.dev/ffmpeg/builds/" target="_blank" rel="noopener noreferrer">🌐 gyan.dev (Windows Hazır ZIP)</a>
+            <a class="cmd-btn ffmpeg-link-btn" href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer">🌐 ffmpeg.org (Resmi Site)</a>
+          </div>
+          <div class="muted-text" style="font-size:11.5px;margin-top:6px;">
+            İndirdiğiniz arşivdeki <code>bin\ffmpeg.exe</code> dosyasını <code>C:\ffmpeg\bin\ffmpeg.exe</code> konumuna çıkarın veya sistem <code>PATH</code>'ine ekleyin; ardından aşağıdan <strong>Tekrar Kontrol Et</strong>'e basın.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="props-footer">
+      <button type="button" id="btn-ffmpeg-recheck" class="cmd-btn">🔄 Tekrar Kontrol Et</button>
+      <button type="button" id="btn-ffmpeg-done" class="cmd-btn primary">Kapat</button>
+    </div>
+  </dialog>

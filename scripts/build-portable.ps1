@@ -1,3 +1,5 @@
+param([switch]$NoLaunch)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $srcDir = Join-Path $root 'src'
@@ -124,6 +126,8 @@ try {
 
 $relaunchExe = ''
 $relaunchArgs = ''
+$hadVisibleWindow = $false
+$hasBgArg = $false
 if ($runningHosts.Count -gt 0) {
   foreach ($procInfo in $runningHosts) {
     $ep = if ($procInfo.ExecutablePath) { [System.IO.Path]::GetFullPath($procInfo.ExecutablePath) } else { '' }
@@ -132,13 +136,22 @@ if ($runningHosts.Count -gt 0) {
     } elseif (-not $relaunchExe) {
       $relaunchExe = $fullOutExe
     }
-    if (-not $relaunchArgs -and $procInfo.CommandLine) {
-      if ($procInfo.CommandLine -match '--background') {
-        $relaunchArgs = '--background'
-      } elseif ($procInfo.CommandLine -match '^\s*"[^"]+"\s+(.+)$') {
+    try {
+      $gp = Get-Process -Id ([int]$procInfo.ProcessId) -ErrorAction SilentlyContinue
+      if ($gp -and $gp.MainWindowHandle -ne [IntPtr]::Zero) {
+        $hadVisibleWindow = $true
+      }
+    } catch {}
+    if ($procInfo.CommandLine) {
+      if ($procInfo.CommandLine -match '--background|-bg\b') {
+        $hasBgArg = $true
+      } elseif (-not $relaunchArgs -and $procInfo.CommandLine -match '^\s*"[^"]+"\s+(.+)$') {
         $relaunchArgs = $matches[1].Trim()
       }
     }
+  }
+  if (-not $relaunchArgs -and -not $hadVisibleWindow -and $hasBgArg) {
+    $relaunchArgs = '--background'
   }
 
   Write-Host ("Acik LightDesktop surecleri guncelleme icin kapatiliyor (" + $runningHosts.Count + " surec)...")
@@ -235,12 +248,36 @@ Write-Host ("Acik toplam boyut : {0:N1} MB" -f ($rawBytes / 1MB))
 Write-Host ("Sikistirilmis ZIP : {0:N1} MB" -f ($zipItem.Length / 1MB))
 Write-Host ("Nihai EXE boyutu  : {0:N1} MB ({1:N0} bayt)" -f ($exeItem.Length / 1MB), $exeItem.Length)
 
-if ($relaunchExe -and (Test-Path -LiteralPath $relaunchExe)) {
-  Write-Host ("Guncel LightDesktop yeniden baslatiliyor: " + $relaunchExe)
-  if ($relaunchArgs) {
-    Start-Process -FilePath $relaunchExe -ArgumentList $relaunchArgs | Out-Null
-  } else {
-    Start-Process -FilePath $relaunchExe | Out-Null
+if (-not $NoLaunch) {
+  if (-not $relaunchExe) {
+    $relaunchExe = if ($fullFixedExe -and (Test-Path -LiteralPath $fullFixedExe)) { $fullFixedExe } else { $fullOutExe }
+  }
+  if ($relaunchExe -and (Test-Path -LiteralPath $relaunchExe)) {
+    Write-Host ("Guncel LightDesktop yeniden baslatiliyor: " + $relaunchExe + $(if ($relaunchArgs) { " " + $relaunchArgs } else { "" }))
+    $launchCmd = '"' + $relaunchExe + '"' + $(if ($relaunchArgs) { ' ' + $relaunchArgs } else { '' })
+    $launchedOk = $false
+    try {
+      $cimRes = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+        CommandLine = $launchCmd
+        CurrentDirectory = (Split-Path -Parent $relaunchExe)
+      } -ErrorAction Stop
+      if ($cimRes -and $cimRes.ReturnValue -eq 0) {
+        $launchedOk = $true
+        Write-Host ("LightDesktop baslatildi (PID=" + $cimRes.ProcessId + ")")
+      }
+    } catch {}
+    if (-not $launchedOk) {
+      if ($relaunchArgs) {
+        Start-Process -FilePath $relaunchExe -ArgumentList $relaunchArgs | Out-Null
+      } else {
+        Start-Process -FilePath $relaunchExe | Out-Null
+      }
+    }
+    Start-Sleep -Milliseconds 400
+    $alive = @(Get-Process -Name 'LightDesktop' -ErrorAction SilentlyContinue)
+    if ($alive.Count -gt 0) {
+      Write-Host ("LightDesktop calisiyor (" + $alive.Count + " surec)")
+    }
   }
 }
 exit 0

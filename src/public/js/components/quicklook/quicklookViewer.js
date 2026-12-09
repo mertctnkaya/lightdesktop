@@ -3,18 +3,25 @@ import { state } from '../../store/appState.js';
 import { recordRecentFile } from '../../services/preferencesService.js';
 import { formatBytes, formatDate } from '../../utils/formatters.js';
 import { api } from '../../services/apiClient.js';
-import { updateTrimDurationUi, updateTrimPlayheadUi, updateTrimPreviewBtnUi } from './quicklookVideoTools.js';
+import { bindCustomVideoPlayer, hideCustomVideoPlayer, isQuickLookFullscreen, setQuickLookFullscreen, updateTrimDurationUi, updateTrimPlayheadUi, updateTrimPreviewBtnUi } from './quicklookVideoTools.js';
 import { isPdfPreviewable, isTextPreviewable, renderQuickLookTextEditor } from './quicklookTextTools.js';
 import { openExternally } from '../operations/fileActions.js';
 import { openRelatedDialog } from './relatedFinderModal.js';
 import { renderBasket } from '../operations/basketAndDualPane.js';
 import { toast } from '../shared/toast.js';
 import { showPromptModal } from '../shared/promptModal.js';
-import { renderVirtualList } from '../scroller/virtualScroller.js';
+import { renderVirtualList, thumbUrlFor, updateItemThumbInPlace } from '../scroller/virtualScroller.js';
 import { updateStatusCounts, updateToolbarButtons } from '../scroller/selectionAndMarquee.js';
 import { getActiveTab, navigateTo, updateTrashBadge, updateUndoButton } from '../navigation/tabsAndRouter.js';
 
-// ---------- Space QuickLook Medya Önizleyici (Fotoğraf & Video Yakınlaştırma) ----------
+// ---------- Space QuickLook Medya Önizleyici (Fotoğraf, GIF & Video Yakınlaştırma / Kalıcı Döndürme) ----------
+const pendingRot = {
+  path: '',
+  delta: 0,
+  timer: null,
+  inflight: Promise.resolve(),
+};
+
 function applyQuickLookTransform() {
   const media = $('ql-stage').querySelector('img, video');
   const stage = $('ql-stage');
@@ -25,8 +32,123 @@ function applyQuickLookTransform() {
   if (brReset) brReset.textContent = `${state.qlBrightness}%`;
   stage.classList.toggle('zoomed', state.qlZoom > 1.01);
   if (!media) return;
-  media.style.transform = `translate3d(${state.qlPanX}px, ${state.qlPanY}px, 0) scale(${state.qlZoom})`;
+
+  const rot = Number(state.qlRotateDeg) || 0;
+  let rotFitScale = 1;
+  if (Math.abs(rot) % 180 === 90) {
+    const stW = Math.max(100, (stage.clientWidth || 0) - 24);
+    const stH = Math.max(100, (stage.clientHeight || 0) - 24);
+    const elW = media.offsetWidth || media.videoWidth || media.naturalWidth || 0;
+    const elH = media.offsetHeight || media.videoHeight || media.naturalHeight || 0;
+    const natW = media.videoWidth || media.naturalWidth || elW;
+    const maxUp = elW > 0 && natW > elW ? natW / elW : 1;
+    if (elW > 0 && elH > 0) {
+      rotFitScale = Math.min(stW / elH, stH / elW, Math.max(1, maxUp));
+    }
+  }
+  const totalScale = (state.qlZoom || 1) * rotFitScale;
+  media.style.transform = `translate3d(${state.qlPanX}px, ${state.qlPanY}px, 0) scale(${totalScale.toFixed(4)}) rotate(${rot}deg)`;
   media.style.filter = state.qlBrightness === 100 ? '' : `brightness(${state.qlBrightness / 100})`;
+}
+
+function syncRotatedItemMetadata(targetPath, res) {
+  let primaryItem = null;
+  let shouldRefreshThumb = state.thumbMode !== 'off';
+  const lists = [state.rawItems, state.viewItems, state.qlMediaItems, state.dualItems];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const it of list) {
+      if (!it || it.path !== targetPath) continue;
+      const oldKey = `${it.path}|${it.mtime}|${it.size}`;
+      if (state.thumbBlobCache.has(oldKey)) {
+        shouldRefreshThumb = true;
+        try { URL.revokeObjectURL(state.thumbBlobCache.get(oldKey)); } catch {}
+        state.thumbBlobCache.delete(oldKey);
+      }
+      if (it.hasCachedThumb) shouldRefreshThumb = true;
+      if (typeof res.mtime === 'number' && res.mtime > 0) it.mtime = res.mtime;
+      if (typeof res.size === 'number' && res.size >= 0) it.size = res.size;
+      it.hasCachedThumb = false;
+      it.rotateDeg = Number(res.residualAngle) || 0;
+      if (!primaryItem) primaryItem = it;
+    }
+  }
+  const activeItem = state.qlMediaItems[state.qlIndex];
+  if (activeItem && activeItem.path === targetPath) {
+    const posText = state.qlIndex >= 0 ? `  •  [${state.qlIndex + 1} / ${state.qlMediaItems.length}]` : '';
+    $('ql-meta').textContent = `${formatBytes(activeItem.size)}  •  ${formatDate(activeItem.mtime)}  •  ${activeItem.path}${posText}`;
+  }
+  renderVirtualList();
+
+  if (primaryItem && shouldRefreshThumb) {
+    const refreshKey = `${primaryItem.path}|${primaryItem.mtime}|${primaryItem.size}`;
+    fetch(thumbUrlFor(primaryItem))
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        if (!blob) return;
+        const objUrl = URL.createObjectURL(blob);
+        state.thumbBlobCache.set(refreshKey, objUrl);
+        for (const list of lists) {
+          if (!Array.isArray(list)) continue;
+          for (const it of list) {
+            if (it && it.path === targetPath) it.hasCachedThumb = true;
+          }
+        }
+        updateItemThumbInPlace(primaryItem, objUrl);
+      })
+      .catch(() => {});
+  }
+}
+
+function flushPendingQuickLookRotation() {
+  if (pendingRot.timer) {
+    clearTimeout(pendingRot.timer);
+    pendingRot.timer = null;
+  }
+  const targetPath = pendingRot.path;
+  const normDelta = ((Math.round(pendingRot.delta) % 360) + 360) % 360;
+  pendingRot.path = '';
+  pendingRot.delta = 0;
+  if (!targetPath || normDelta === 0) return pendingRot.inflight;
+
+  const arrow = normDelta === 270 ? '↺' : '↻';
+  pendingRot.inflight = pendingRot.inflight
+    .catch(() => {})
+    .then(async () => {
+      try {
+        const res = await api('/api/media/rotate', {
+          method: 'POST',
+          body: JSON.stringify({ path: targetPath, deltaDeg: normDelta }),
+        });
+        syncRotatedItemMetadata(targetPath, res);
+        toast(`${arrow} Kalıcı olarak döndürüldü`, 'success');
+      } catch (err) {
+        toast(`Döndürme kaydedilemedi: ${err.message}`, 'error');
+      }
+    });
+  return pendingRot.inflight;
+}
+
+function rotateQuickLookMedia(deltaDeg = 90) {
+  const item = state.qlMediaItems[state.qlIndex];
+  if (!item || (item.category !== 'image' && item.category !== 'video')) return;
+  if (pendingRot.path && pendingRot.path !== item.path) {
+    flushPendingQuickLookRotation();
+  }
+  state.qlRotateDeg = (Number(state.qlRotateDeg) || 0) + Number(deltaDeg || 0);
+  const stage = $('ql-stage');
+  if (stage) {
+    stage.classList.add('rotating');
+    setTimeout(() => stage.classList.remove('rotating'), 180);
+  }
+  applyQuickLookTransform();
+
+  pendingRot.path = item.path;
+  pendingRot.delta += Number(deltaDeg || 0);
+  if (pendingRot.timer) clearTimeout(pendingRot.timer);
+  pendingRot.timer = setTimeout(() => {
+    flushPendingQuickLookRotation();
+  }, 320);
 }
 
 function setQuickLookBrightness(nextVal) {
@@ -72,9 +194,11 @@ function updateQuickLookBasketBadge(item) {
 }
 
 function renderQuickLookStage(item) {
+  flushPendingQuickLookRotation();
   state.qlZoom = 1;
   state.qlPanX = 0;
   state.qlPanY = 0;
+  state.qlRotateDeg = Number(item.rotateDeg) || 0;
   updateQuickLookBasketBadge(item);
   $('ql-filename').textContent = item.name;
   const posText = state.qlIndex >= 0 ? `  •  [${state.qlIndex + 1} / ${state.qlMediaItems.length}]` : '';
@@ -88,14 +212,23 @@ function renderQuickLookStage(item) {
   if (stPrev) stPrev.disabled = atStart;
   if (stNext) stNext.disabled = atEnd;
   const stage = $('ql-stage');
-  const url = `/api/media?path=${encodeURIComponent(item.path)}`;
+  const url = `/api/media?path=${encodeURIComponent(item.path)}&v=${item.mtime || 0}`;
+  const isVisualMedia = item.category === 'image' || item.category === 'video';
+  const rotCcwBtn = $('btn-ql-rotate-ccw');
+  const rotCwBtn = $('btn-ql-rotate-cw');
+  if (rotCcwBtn) rotCcwBtn.classList.toggle('hidden', !isVisualMedia);
+  if (rotCwBtn) rotCwBtn.classList.toggle('hidden', !isVisualMedia);
   const framePrevBtn = $('btn-ql-frame-prev');
   const frameNextBtn = $('btn-ql-frame-next');
+  const dblFsWrap = $('ql-dblclick-fs-wrap');
+  const dblFsChk = $('ql-dblclick-fs-chk');
   const capBtn = $('btn-ql-capture');
   const trimToggleBtn = $('btn-ql-trim-toggle');
   const trimBar = $('ql-trim-bar');
   if (framePrevBtn) framePrevBtn.classList.toggle('hidden', item.category !== 'video');
   if (frameNextBtn) frameNextBtn.classList.toggle('hidden', item.category !== 'video');
+  if (dblFsWrap) dblFsWrap.classList.toggle('hidden', item.category !== 'video');
+  if (dblFsChk) dblFsChk.checked = Boolean(state.settings.videoDblClickFullscreen);
   if (capBtn) capBtn.classList.toggle('hidden', item.category !== 'video');
   if (trimToggleBtn) trimToggleBtn.classList.toggle('hidden', item.category !== 'video');
   if (trimBar) trimBar.classList.add('hidden');
@@ -105,7 +238,10 @@ function renderQuickLookStage(item) {
   stage.classList.toggle('ql-stage-doc', isPdf || isText);
 
   if (item.category === 'image') {
+    hideCustomVideoPlayer();
     stage.innerHTML = `<img src="${url}" alt="${esc(item.name)}" draggable="false" />`;
+    const imgEl = stage.querySelector('img');
+    if (imgEl) imgEl.addEventListener('load', applyQuickLookTransform);
   } else if (item.category === 'video' || item.category === 'audio') {
     let savedAudio = { muted: false, volume: 1 };
     try {
@@ -117,9 +253,10 @@ function renderQuickLookStage(item) {
     } catch {}
     const tag = item.category === 'video' ? 'video' : 'audio';
     const extraAttr = item.category === 'audio' ? ' style="width:80%"' : '';
+    const controlsAttr = item.category === 'audio' ? ' controls' : '';
     const autoAttr = state.settings.videoAutoplay !== false ? ' autoplay' : '';
     const loopAttr = state.settings.videoLoop ? ' loop' : '';
-    stage.innerHTML = `<${tag} src="${url}" controls${autoAttr}${loopAttr} preload="metadata"${savedAudio.muted ? ' muted' : ''}${extraAttr}></${tag}>`;
+    stage.innerHTML = `<${tag} src="${url}"${controlsAttr}${autoAttr}${loopAttr} preload="metadata"${savedAudio.muted ? ' muted' : ''}${extraAttr}></${tag}>`;
     const mediaEl = stage.querySelector(tag);
     if (mediaEl) {
       mediaEl.muted = savedAudio.muted;
@@ -134,9 +271,11 @@ function renderQuickLookStage(item) {
         } catch {}
       });
       if (item.category === 'video') {
+        bindCustomVideoPlayer(mediaEl);
         state.qlTrimPreviewLoop = false;
         updateTrimPreviewBtnUi();
         mediaEl.addEventListener('loadedmetadata', () => {
+          applyQuickLookTransform();
           if (!$('ql-trim-bar')?.classList.contains('hidden')) updateTrimDurationUi();
         });
         mediaEl.addEventListener('timeupdate', () => {
@@ -157,13 +296,18 @@ function renderQuickLookStage(item) {
             updateTrimPreviewBtnUi();
           }
         });
+      } else {
+        hideCustomVideoPlayer();
       }
     }
   } else if (isPdf) {
+    hideCustomVideoPlayer();
     stage.innerHTML = `<iframe class="ql-pdf-frame" src="${url}#view=FitH" title="${esc(item.name)}"></iframe>`;
   } else if (isText) {
+    hideCustomVideoPlayer();
     renderQuickLookTextEditor(stage, item);
   } else {
+    hideCustomVideoPlayer();
     stage.innerHTML = `<div class="empty-state">Bu dosya türü için hızlı önizleme yok.<br><br>Varsayılan uygulamada açmak için sağ üstteki butonu kullanabilirsiniz.</div>`;
   }
   applyQuickLookTransform();
@@ -176,6 +320,7 @@ function renderQuickLookStage(item) {
 
 
 function releaseQuickLookMedia() {
+  hideCustomVideoPlayer();
   const stage = $('ql-stage');
   if (!stage) return;
   for (const m of stage.querySelectorAll('video, audio')) {
@@ -189,6 +334,10 @@ function releaseQuickLookMedia() {
 }
 
 function closeQuickLook() {
+  if (isQuickLookFullscreen()) {
+    setQuickLookFullscreen(false);
+  }
+  flushPendingQuickLookRotation();
   releaseQuickLookMedia();
   $('quicklook-dialog').close();
 }
@@ -269,9 +418,11 @@ async function triageQuickLookDelete(permanent = false) {
 export {
   applyQuickLookTransform,
   closeQuickLook,
+  flushPendingQuickLookRotation,
   openQuickLook,
   releaseQuickLookMedia,
   renderQuickLookStage,
+  rotateQuickLookMedia,
   setQuickLookBrightness,
   setQuickLookZoom,
   triageQuickLookBasket,

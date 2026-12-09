@@ -6,6 +6,7 @@ import { formatBytes, formatCacheAge } from '../../utils/formatters.js';
 import { buildCacheBannerHtml } from '../shared/cacheBanner.js';
 import { pollTransferStatus } from '../operations/processAndErrorCenter.js';
 import { api } from '../../services/apiClient.js';
+import { saveSessionState } from '../../services/preferencesService.js';
 import { toast } from '../shared/toast.js';
 import { CAT_META, ICONS } from '../../constants/uiConstants.js';
 import { openQuickLook } from '../quicklook/quicklookViewer.js';
@@ -73,15 +74,33 @@ function restoreTabAnalyzerView(tab) {
   }
 }
 
-async function openAnalyzer(targetPath, mode = 'auto') {
+async function openAnalyzer(targetPath, mode = 'auto', opts = {}) {
   const originTab = getActiveTab();
   const pathToAnalyze = targetPath || (originTab && originTab.path !== 'PC' ? originTab.path : state.drives[0]?.path || 'C:\\');
+  const pushHistory = opts.pushHistory !== false;
+  let reqSeq = 0;
 
   if (originTab) {
+    const wasExplorer = originTab.viewType !== 'analyzer';
+    if (wasExplorer || !Array.isArray(originTab.analyzerHistory)) {
+      originTab.analyzerHistory = [];
+      originTab.analyzerHistoryIndex = -1;
+    }
+    if (pushHistory) {
+      const idx = originTab.analyzerHistoryIndex;
+      const curEntry = idx >= 0 ? originTab.analyzerHistory[idx] : '';
+      if (!curEntry || curEntry.toLowerCase() !== String(pathToAnalyze).toLowerCase()) {
+        originTab.analyzerHistory = originTab.analyzerHistory.slice(0, idx + 1);
+        originTab.analyzerHistory.push(pathToAnalyze);
+        originTab.analyzerHistoryIndex = originTab.analyzerHistory.length - 1;
+      }
+    }
+
     const pathChanged = originTab.analyzerPath && originTab.analyzerPath !== pathToAnalyze;
     originTab.viewType = 'analyzer';
     originTab.analyzerPath = pathToAnalyze;
     originTab.analyzerLoading = true;
+    reqSeq = (originTab._analyzerReqSeq = (originTab._analyzerReqSeq || 0) + 1);
     if (pathChanged) {
       originTab.dupesData = null;
       originTab.dupesLoading = false;
@@ -89,12 +108,14 @@ async function openAnalyzer(targetPath, mode = 'auto') {
     }
     renderTabs();
     restoreTabAnalyzerView(originTab);
+    saveSessionState();
   }
 
   try {
     if (mode === 'live') setTimeout(pollTransferStatus, 80);
     const data = await api(`/api/analyze?path=${encodeURIComponent(pathToAnalyze)}&mode=${mode}`);
     if (originTab) {
+      if (originTab._analyzerReqSeq !== reqSeq) return;
       originTab.analyzerLoading = false;
       originTab.analyzerData = data;
       renderTabs();
@@ -105,6 +126,7 @@ async function openAnalyzer(targetPath, mode = 'auto') {
       }
     }
   } catch (err) {
+    if (originTab && originTab._analyzerReqSeq !== reqSeq) return;
     if (originTab) originTab.analyzerLoading = false;
     $('analyzer-loading').classList.add('hidden');
     toast(`Analiz hatası: ${err.message}`, 'error');
@@ -163,17 +185,44 @@ function renderAnalyzerResult(data) {
   if (!data.topFolders || data.topFolders.length === 0) {
     tdir.innerHTML = '<div class="muted-text" style="padding:10px">Alt klasör dökümü için "Canlı Tara & Güncelle" butonunu kullanın.</div>';
   } else {
+    const drilldown = state.settings.analyzerSubfolderDrilldown !== false;
     for (const d of data.topFolders) {
       const row = document.createElement('div');
       row.className = 'analyzer-row';
+      row.title = drilldown
+        ? `${d.path} — Canlı analiz için tıklayın`
+        : `${d.path} — Klasörü açmak için tıklayın`;
       row.innerHTML = `
         <span>📁</span>
         <span class="analyzer-row-name">${esc(d.name)}</span>
         <span class="analyzer-row-size">${formatBytes(d.bytes)}</span>
       `;
-      row.onclick = () => navigateTo(d.path);
+      row.onclick = () => {
+        if (state.settings.analyzerSubfolderDrilldown !== false) openAnalyzer(d.path, 'live');
+        else navigateTo(d.path);
+      };
       tdir.appendChild(row);
     }
+  }
+  updateAnalyzerSubfolderHint();
+}
+
+function updateAnalyzerSubfolderHint() {
+  const drilldown = state.settings.analyzerSubfolderDrilldown !== false;
+  const textEl = $('analyzer-subfolder-hint-text');
+  if (textEl) {
+    textEl.textContent = drilldown
+      ? '💡 Alt klasöre tıklayınca canlı analiz yapılır. Bunun yerine klasörü açmak istiyorsanız'
+      : '💡 Alt klasöre tıklayınca klasör açılır. Bunun yerine canlı analiz yapmak istiyorsanız';
+  }
+  const rows = $('top-folders-list')?.querySelectorAll('.analyzer-row');
+  if (rows) {
+    rows.forEach((row) => {
+      const name = row.querySelector('.analyzer-row-name')?.textContent || '';
+      row.title = drilldown
+        ? `${name} — Canlı analiz için tıklayın`
+        : `${name} — Klasörü açmak için tıklayın`;
+    });
   }
 }
 
@@ -362,4 +411,5 @@ export {
   restoreTabAnalyzerView,
   startBackgroundIndex,
   togglePin,
+  updateAnalyzerSubfolderHint,
 };

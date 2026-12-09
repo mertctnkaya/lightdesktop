@@ -12,6 +12,8 @@
         <button id="btn-ql-zoom-out" class="cmd-btn" title="Uzaklaştır (-)">🔍−</button>
         <button id="btn-ql-zoom-reset" class="cmd-btn" title="Yakınlaştırmayı Sıfırla (0)">100%</button>
         <button id="btn-ql-zoom-in" class="cmd-btn" title="Yakınlaştır (+)">🔍+</button>
+        <button type="button" id="btn-ql-rotate-ccw" class="cmd-btn" title="Sola Döndür -90° (Shift+R) • Kalıcı Kaydeder">↺</button>
+        <button type="button" id="btn-ql-rotate-cw" class="cmd-btn" title="Sağa Döndür +90° (R) • Kalıcı Kaydeder">↻ Döndür (R)</button>
         <div class="cmd-sep"></div>
         <div class="ql-bright-wrap" title="Parlaklık (%30 – %200)">
           <span>☀️</span>
@@ -23,6 +25,10 @@
         <button id="btn-ql-next" class="cmd-btn">Sonraki ▶</button>
         <button id="btn-ql-frame-prev" class="cmd-btn hidden" title="Önceki Kare (,) • Shift: 5 kare geri">⏮ Kare</button>
         <button id="btn-ql-frame-next" class="cmd-btn hidden" title="Sonraki Kare (.) • Shift: 5 kare ileri">Kare ⏭</button>
+        <label id="ql-dblclick-fs-wrap" class="ql-inline-check hidden" title="Videoya çift tıklayınca tam ekran yap">
+          <input type="checkbox" id="ql-dblclick-fs-chk" />
+          <span>⛶ Çift Tık Tam Ekran</span>
+        </label>
         <button id="btn-ql-capture" class="cmd-btn hidden" title="O anki video karesini görüntü olarak kaydet (S)">📸 Kare Al (S)</button>
         <button id="btn-ql-trim-toggle" class="cmd-btn hidden" title="FFmpeg ile kayıpsız A-B video kırpma">✂️ Kırp</button>
         <button id="btn-ql-related" class="cmd-btn" title="Bu dosya ile aynı gün/saat veya benzer isimli tüm dosyaları bul">✨ Benzerlerini Bul</button>
@@ -35,6 +41,34 @@
       <button type="button" id="btn-ql-stage-prev" class="ql-nav-btn prev" title="Önceki (←)" aria-label="Önceki">‹</button>
       <div id="ql-stage" class="ql-stage"></div>
       <div id="ql-basket-badge" class="ql-basket-badge hidden" title="Bu öğe sepette">🧺 <span class="basket-check">✓</span> Sepette</div>
+      <div id="ql-video-osd" class="ql-video-osd" aria-hidden="true"></div>
+      <div id="ql-video-bar" class="ql-video-bar hidden">
+        <div id="ql-vid-progress" class="ql-vid-progress" title="Konuma atlamak için tıklayın veya sürükleyin">
+          <div id="ql-vid-hover-time" class="ql-vid-hover-time">00:00</div>
+          <div class="ql-vid-track">
+            <div id="ql-vid-buf" class="ql-vid-buf"></div>
+            <div id="ql-vid-fill" class="ql-vid-fill"></div>
+            <div id="ql-vid-thumb" class="ql-vid-thumb"></div>
+          </div>
+        </div>
+        <div class="ql-vid-row">
+          <div class="ql-vid-left">
+            <button type="button" id="btn-ql-vid-play" class="ql-vid-icon" title="Oynat / Duraklat (K veya Tıkla)" aria-label="Oynat / Duraklat"></button>
+            <div class="ql-vid-vol-group">
+              <button type="button" id="btn-ql-vid-mute" class="ql-vid-icon" title="Sesi Kapat / Aç (M)" aria-label="Ses"></button>
+              <div id="ql-vid-vol-track" class="ql-vid-vol-track" title="Ses düzeyi">
+                <div id="ql-vid-vol-fill" class="ql-vid-vol-fill"></div>
+              </div>
+            </div>
+            <span id="ql-vid-time" class="ql-vid-time">00:00 / 00:00</span>
+          </div>
+          <div class="ql-vid-right">
+            <button type="button" id="btn-ql-vid-speed" class="ql-vid-pill" title="Oynatma hızı">1x</button>
+            <button type="button" id="btn-ql-vid-loop" class="ql-vid-icon" title="Döngü (Tekrar Oynat)" aria-label="Döngü"></button>
+            <button type="button" id="btn-ql-vid-fs" class="ql-vid-icon" title="Tam Ekran (F)" aria-label="Tam Ekran"></button>
+          </div>
+        </div>
+      </div>
       <button type="button" id="btn-ql-stage-next" class="ql-nav-btn next" title="Sonraki (→)" aria-label="Sonraki">›</button>
     </div>
     <div id="ql-trim-bar" class="ql-trim-bar hidden">
@@ -68,6 +102,29 @@
           <button type="button" id="btn-ql-trim-preview" class="ql-trim-btn" title="Seçili A–B aralığını oynat">▶ Seçimi Oynat</button>
           <button type="button" id="btn-ql-trim-run" class="cmd-btn primary">✂️ Kayıpsız Kırp &amp; Kaydet</button>
           <button type="button" id="btn-ql-trim-close" class="icon-btn small" title="Kırpma Çubuğunu Kapat">✕</button>
+        </div>
+      </div>
+      <div id="ql-trim-dest-row" class="ql-trim-dest-row">
+        <span id="ql-trim-dest-preview" class="ql-trim-dest-preview">📁 Kayıt yeri: —</span>
+      </div>
+      <div id="ql-trim-progress-wrap" class="ql-trim-progress-wrap hidden">
+        <div class="ql-trim-progress-track">
+          <div id="ql-trim-progress-fill" class="ql-trim-progress-fill"></div>
+        </div>
+        <div class="ql-trim-progress-meta">
+          <span id="ql-trim-progress-text" class="ql-trim-progress-text">Kırpılıyor...</span>
+          <button type="button" id="btn-ql-trim-cancel" class="cmd-btn danger-hover small">⏹ İptal</button>
+        </div>
+      </div>
+      <div id="ql-trim-result-bar" class="ql-trim-result-bar hidden">
+        <div class="ql-trim-result-info">
+          <span id="ql-trim-result-text" class="ql-trim-result-text">✅ Kırpıldı</span>
+          <code id="ql-trim-result-path" class="ql-trim-result-path"></code>
+        </div>
+        <div class="ql-trim-result-actions">
+          <button type="button" id="btn-ql-trim-open-dir" class="cmd-btn small">📂 Klasörü Aç</button>
+          <button type="button" id="btn-ql-trim-play-out" class="cmd-btn primary small">▶️ Kırpılanı Oynat</button>
+          <button type="button" id="btn-ql-trim-copy-path" class="cmd-btn small">🔗 Yolu Kopyala</button>
         </div>
       </div>
     </div>

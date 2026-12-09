@@ -40,8 +40,9 @@ const {
   listSubdirs,
   getItemsProperties,
 } = require('../services/drivesAndFsService');
-const { transferState, createTransferJob, processTransferQueue } = require('../services/transferEngine');
+const { transferState, checkTransferConflicts, createTransferJob, processTransferQueue } = require('../services/transferEngine');
 const { handleFsAction } = require('../services/fsActionsService');
+const { rotateMediaFile } = require('../services/mediaRotationService');
 const { getSystemIntegrationStatus, applySystemIntegration } = require('../services/windowsIntegrationService');
 const {
   getVaultSummary,
@@ -59,6 +60,26 @@ const {
   queryActivityLogs,
   saveActivityConfig,
 } = require('../services/activityWatcherService');
+const {
+  startFolderDiff,
+  getFolderDiffStatus,
+  cancelFolderDiff,
+} = require('../services/folderDiffService');
+const {
+  getFfmpegInstallStatus,
+  startFfmpegAutoInstall,
+  cancelFfmpegAutoInstall,
+} = require('../services/ffmpegInstallerService');
+const {
+  startVideoTrim,
+  getVideoTrimStatus,
+  cancelVideoTrim,
+} = require('../services/videoTrimService');
+const {
+  startFolderTree,
+  getFolderTreeStatus,
+  cancelFolderTree,
+} = require('../services/folderTreeService');
 
 let activePropsToken = null;
 
@@ -139,15 +160,32 @@ async function handleApiRoute(req, res, url, pathname) {
       const dirPath = url.searchParams.get('path');
       if (!dirPath) return sendJson(res, 400, { error: 'path parametresi gerekli' });
       const forceRefresh = url.searchParams.get('refresh') === '1';
-      const data = await listDirectory(dirPath, forceRefresh);
-      return sendJson(res, 200, data);
+      try {
+        const data = await listDirectory(dirPath, forceRefresh);
+        return sendJson(res, 200, data);
+      } catch (err) {
+        if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'EACCES' || err.code === 'EPERM')) {
+          return sendJson(res, 404, {
+            error: err.code === 'ENOENT' ? `Klasör veya sürücü bulunamadı: ${dirPath}` : err.message,
+            code: err.code,
+          });
+        }
+        throw err;
+      }
     }
 
     if (pathname === '/api/subdirs' && req.method === 'GET') {
       const dirPath = url.searchParams.get('path');
       if (!dirPath) return sendJson(res, 400, { error: 'path parametresi gerekli' });
-      const data = await listSubdirs(dirPath);
-      return sendJson(res, 200, data);
+      try {
+        const data = await listSubdirs(dirPath);
+        return sendJson(res, 200, data);
+      } catch (err) {
+        if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'EACCES' || err.code === 'EPERM')) {
+          return sendJson(res, 404, { error: `Alt klasörler okunamadı: ${dirPath}`, code: err.code });
+        }
+        throw err;
+      }
     }
 
     if (pathname === '/api/thumb' && req.method === 'GET') {
@@ -266,41 +304,40 @@ async function handleApiRoute(req, res, url, pathname) {
 
     if (pathname === '/api/media/trim-video' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      const srcPath = body.path ? path.resolve(String(body.path)) : '';
-      const startSec = Number(body.startSec);
-      const endSec = Number(body.endSec);
-      if (!srcPath || !fs.existsSync(srcPath)) return sendJson(res, 404, { error: 'Video dosyası bulunamadı' });
-      if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec + 0.1 || startSec < 0) {
-        return sendJson(res, 400, { error: 'Geçersiz kırpma aralığı (Bitiş > Başlangıç olmalı)' });
+      try {
+        const result = await startVideoTrim({
+          srcPath: body.path,
+          startSec: body.startSec,
+          endSec: body.endSec,
+          saveDir: body.saveDir,
+        });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, err.statusCode || 400, {
+          code: err.code || '',
+          error: err.message || 'Video kırpılamadı',
+        });
       }
-      const ffmpegBin = idx.getFfmpegBin();
-      if (!ffmpegBin) {
-        return sendJson(res, 400, { error: 'Kayıpsız video kırpmak için sistemde FFmpeg (C:\\ffmpeg\\bin\\ffmpeg.exe veya PATH) bulunamadı.' });
-      }
-      const pInfo = path.parse(srcPath);
-      let destDir = pInfo.dir;
-      if (body.saveDir && String(body.saveDir).trim()) {
-        const candDir = path.resolve(String(body.saveDir).trim());
-        await fsp.mkdir(candDir, { recursive: true });
-        destDir = candDir;
-      }
-      const outPath = makeUniquePath(path.join(destDir, `${pInfo.name}_kirpildi${pInfo.ext || '.mp4'}`));
-      await new Promise((resolve, reject) => {
-        execFile(
-          ffmpegBin,
-          ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', startSec.toFixed(2), '-to', endSec.toFixed(2), '-i', srcPath, '-c', 'copy', '-avoid_negative_ts', 'make_zero', outPath],
-          { timeout: 120000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
-          (err, _stdout, stderr) => {
-            if (err) {
-              try { if (fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch {}
-              return reject(new Error(String(stderr || err.message || 'Video kırpılamadı').trim()));
-            }
-            resolve();
-          }
-        );
-      });
-      markDirMutated(destDir);
-      return sendJson(res, 200, { ok: true, savedPath: outPath });
+    }
+
+    if (pathname === '/api/media/trim-status' && req.method === 'GET') {
+      const jobId = url.searchParams.get('jobId') || '';
+      const st = getVideoTrimStatus(jobId);
+      if (!st) return sendJson(res, 404, { error: 'Kırpma işi bulunamadı' });
+      return sendJson(res, 200, st);
+    }
+
+    if (pathname === '/api/media/trim-cancel' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, cancelVideoTrim(body?.jobId || ''));
+    }
+
+    if (pathname === '/api/media/rotate' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const targetPath = body.path ? path.resolve(String(body.path)) : '';
+      if (!targetPath) return sendJson(res, 400, { error: 'path gerekli' });
+      const result = await rotateMediaFile(targetPath, body.deltaDeg);
+      return sendJson(res, 200, result);
     }
 
     if (pathname === '/api/smart-view' && req.method === 'POST') {
@@ -419,6 +456,12 @@ async function handleApiRoute(req, res, url, pathname) {
     if (pathname === '/api/fs/action' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const result = await handleFsAction(body);
+      return sendJson(res, 200, result);
+    }
+
+    if (pathname === '/api/transfer/check-conflicts' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = await checkTransferConflicts(body?.sources || [], body?.destDir || '');
       return sendJson(res, 200, result);
     }
 
@@ -732,6 +775,134 @@ async function handleApiRoute(req, res, url, pathname) {
         await fsp.appendFile(profFile, lines.join('\n') + '\n', 'utf8').catch(() => {});
       }
       return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === '/api/diff/start' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      try {
+        const result = await startFolderDiff(body || {});
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Karşılaştırma başlatılamadı' });
+      }
+    }
+
+    if (pathname === '/api/diff/status' && req.method === 'GET') {
+      const jobId = url.searchParams.get('jobId') || '';
+      const status = getFolderDiffStatus(jobId);
+      if (!status) return sendJson(res, 404, { error: 'Karşılaştırma işi bulunamadı' });
+      return sendJson(res, 200, status);
+    }
+
+    if (pathname === '/api/diff/cancel' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, cancelFolderDiff(body?.jobId || ''));
+    }
+
+    if (pathname === '/api/diff/sync' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const direction = body?.direction;
+      if (direction !== 'leftToRight' && direction !== 'rightToLeft') {
+        return sendJson(res, 400, { error: 'Geçersiz eşitleme yönü' });
+      }
+      const rawLeft = String(body?.leftRoot || '').trim();
+      const rawRight = String(body?.rightRoot || '').trim();
+      const rawItems = Array.isArray(body?.items) ? body.items : [];
+      if (!rawLeft || !rawRight || rawItems.length === 0) {
+        return sendJson(res, 400, { error: 'Kaynak, hedef ve en az bir öğe gereklidir' });
+      }
+      const leftRoot = path.resolve(rawLeft);
+      const rightRoot = path.resolve(rawRight);
+      const srcRoot = direction === 'leftToRight' ? leftRoot : rightRoot;
+      const dstRoot = direction === 'leftToRight' ? rightRoot : leftRoot;
+
+      const syncItems = [];
+      for (const it of rawItems) {
+        const relPath = String(it?.relPath || '').trim();
+        if (!relPath) continue;
+        const src = path.resolve(srcRoot, relPath);
+        const dest = path.resolve(dstRoot, relPath);
+        const srcRel = path.relative(srcRoot, src);
+        const dstRel = path.relative(dstRoot, dest);
+        if (!srcRel || srcRel.startsWith('..') || path.isAbsolute(srcRel)) {
+          return sendJson(res, 400, { error: `Geçersiz kaynak yol: ${relPath}` });
+        }
+        if (!dstRel || dstRel.startsWith('..') || path.isAbsolute(dstRel)) {
+          return sendJson(res, 400, { error: `Geçersiz hedef yol: ${relPath}` });
+        }
+        syncItems.push({ src, dest, isDir: Boolean(it?.isDir) });
+      }
+      if (syncItems.length === 0) {
+        return sendJson(res, 400, { error: 'Eşitlenecek geçerli öğe bulunamadı' });
+      }
+
+      const conflict = ['overwrite', 'skip', 'rename'].includes(body?.conflict) ? body.conflict : 'overwrite';
+      const title = direction === 'leftToRight'
+        ? `Farkları Sağa Eşitle (${syncItems.length} öğe)`
+        : `Farkları Sola Eşitle (${syncItems.length} öğe)`;
+      const job = createTransferJob({
+        op: 'diffSync',
+        title,
+        syncItems,
+        destDir: dstRoot,
+        conflict,
+      });
+      processTransferQueue();
+      return sendJson(res, 200, { ok: true, job });
+    }
+
+    if (pathname === '/api/system/ffmpeg-status' && req.method === 'GET') {
+      const refresh = url.searchParams.get('refresh') === '1';
+      return sendJson(res, 200, getFfmpegInstallStatus(refresh));
+    }
+
+    if (pathname === '/api/system/ffmpeg-install' && req.method === 'POST') {
+      return sendJson(res, 200, startFfmpegAutoInstall());
+    }
+
+    if (pathname === '/api/system/ffmpeg-install-cancel' && req.method === 'POST') {
+      return sendJson(res, 200, cancelFfmpegAutoInstall());
+    }
+
+    if (pathname === '/api/tree/start' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      try {
+        const result = await startFolderTree(body || {});
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Ağaç oluşturulamadı' });
+      }
+    }
+
+    if (pathname === '/api/tree/status' && req.method === 'GET') {
+      const jobId = url.searchParams.get('jobId') || '';
+      const st = getFolderTreeStatus(jobId);
+      if (!st) return sendJson(res, 404, { error: 'Ağaç işi bulunamadı' });
+      return sendJson(res, 200, st);
+    }
+
+    if (pathname === '/api/tree/cancel' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, cancelFolderTree(body?.jobId || ''));
+    }
+
+    if (pathname === '/api/tree/save' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const destDir = body?.destDir ? path.resolve(String(body.destDir)) : '';
+      const content = String(body?.content || '');
+      if (!destDir || !fs.existsSync(destDir)) {
+        return sendJson(res, 400, { error: 'Geçerli bir kayıt klasörü seçin' });
+      }
+      if (!content) {
+        return sendJson(res, 400, { error: 'Kaydedilecek içerik boş' });
+      }
+      let rawName = String(body?.fileName || 'tree.txt').trim().replace(/[\\/:*?"<>|]/g, '_');
+      if (!rawName) rawName = 'tree.txt';
+      if (!rawName.toLowerCase().endsWith('.txt')) rawName += '.txt';
+      const outPath = makeUniquePath(path.join(destDir, rawName));
+      await fsp.writeFile(outPath, content, 'utf8');
+      markDirMutated(destDir);
+      return sendJson(res, 200, { ok: true, savedPath: outPath });
     }
 
   return false;

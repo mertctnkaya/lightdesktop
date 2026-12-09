@@ -1,0 +1,363 @@
+/* FFmpeg Kurulum ve Rehber Modalı */
+.ffmpeg-setup-dialog {
+  width: min(620px, 94vw);
+  max-height: 90vh;
+  padding: 0;
+}
+.ffmpeg-setup-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ffmpeg-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.ffmpeg-status-banner {
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  border: 1px solid #3c3c3c;
+  user-select: text;
+}
+.ffmpeg-status-banner.is-missing {
+  background: rgba(202, 80, 16, 0.16);
+  border-color: rgba(202, 80, 16, 0.48);
+  color: #ffd3b6;
+}
+.ffmpeg-status-banner.is-ready {
+  background: rgba(16, 137, 62, 0.18);
+  border-color: rgba(16, 137, 62, 0.55);
+  color: #8ee6a8;
+}
+.ffmpeg-status-banner.is-error {
+  background: rgba(196, 43, 28, 0.18);
+  border-color: rgba(196, 43, 28, 0.55);
+  color: #ffb8b3;
+}
+.ffmpeg-card {
+  background: #252525;
+  border: 1px solid #353535;
+  border-radius: 7px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ffmpeg-card.primary-card {
+  border-color: rgba(0, 120, 212, 0.5);
+  background: rgba(0, 120, 212, 0.08);
+}
+.ffmpeg-card-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+.ffmpeg-card-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  user-select: text;
+}
+.ffmpeg-auto-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ffmpeg-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+.ffmpeg-progress-track {
+  height: 8px;
+  background: #1a1a1a;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid #363636;
+}
+.ffmpeg-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+.ffmpeg-progress-text {
+  font-size: 11.5px;
+  color: #cfe6ff;
+}
+.ffmpeg-manual-step {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ffmpeg-step-lbl {
+  font-size: 12px;
+  font-weight: 500;
+}
+.ffmpeg-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ffmpeg-cmd-row code {
+  flex: 1;
+  background: #181818;
+  border: 1px solid #383838;
+  border-radius: 5px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #8ad0ff;
+  user-select: text;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.ffmpeg-links-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ffmpeg-link-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* QuickLook Video Kırpma İlerleme & Sonuç Çubuğu */
+.ql-trim-dest-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+.ql-trim-dest-preview {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+.ql-trim-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(0, 120, 212, 0.12);
+  border: 1px solid rgba(0, 120, 212, 0.35);
+}
+.ql-trim-progress-track {
+  height: 7px;
+  background: #171717;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid #353535;
+}
+.ql-trim-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+.ql-trim-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ql-trim-progress-text {
+  font-size: 12px;
+  color: #d6ebff;
+}
+.ql-trim-result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(16, 137, 62, 0.16);
+  border: 1px solid rgba(16, 137, 62, 0.45);
+}
+.ql-trim-result-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+}
+.ql-trim-result-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #93ebb0;
+  white-space: nowrap;
+}
+.ql-trim-result-path {
+  font-size: 11.5px;
+  color: #e6f7ec;
+  background: rgba(0, 0, 0, 0.28);
+  padding: 2px 6px;
+  border-radius: 4px;
+  user-select: text;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.ql-trim-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Transfer Çakışma & Birleştirme Modalı */
+.conflict-dialog {
+  width: min(560px, 94vw);
+  max-height: 90vh;
+  padding: 0;
+}
+.conflict-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.conflict-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.conflict-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.conflict-stat-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #3a3a3a;
+  background: #252525;
+}
+.conflict-stat-pill.warn {
+  background: rgba(210, 153, 34, 0.16);
+  border-color: rgba(210, 153, 34, 0.45);
+  color: #f3cf6b;
+}
+.conflict-stat-pill.add {
+  background: rgba(16, 137, 62, 0.16);
+  border-color: rgba(16, 137, 62, 0.45);
+  color: #8ee6a8;
+}
+.conflict-stat-pill.merge {
+  background: rgba(0, 120, 212, 0.16);
+  border-color: rgba(0, 120, 212, 0.45);
+  color: #93ccff;
+}
+.conflict-samples {
+  display: block;
+  flex-shrink: 0;
+  background: #181818;
+  border: 1px solid #303030;
+  border-radius: 6px;
+  padding: 8px 10px;
+  max-height: 136px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.conflict-sample-row {
+  line-height: 1.55;
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+.conflict-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.conflict-choice-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: #252525;
+  border: 1px solid #383838;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, transform 0.08s;
+}
+.conflict-choice-card:hover {
+  background: #2e2e2e;
+  border-color: #555;
+}
+.conflict-choice-card.recommended {
+  background: rgba(0, 120, 212, 0.12);
+  border-color: rgba(0, 120, 212, 0.55);
+}
+.conflict-choice-card.recommended:hover {
+  background: rgba(0, 120, 212, 0.22);
+  border-color: var(--accent);
+}
+.conflict-choice-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.conflict-choice-icon {
+  font-size: 20px;
+  flex-shrink: 0;
+}
+.conflict-choice-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.conflict-choice-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.conflict-rec-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+}
+.conflict-choice-desc {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.conflict-choice-arrow {
+  font-size: 18px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}

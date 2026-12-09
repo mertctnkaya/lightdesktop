@@ -118,7 +118,7 @@ function setupListColumnResizers() {
 
 function normalizeFolderKey(p) {
   if (!p) return '';
-  let clean = String(p).trim().replace(/\\+$/, '');
+  let clean = String(p).trim().replace(/\//g, '\\').replace(/\\+$/, '');
   if (/^[a-zA-Z]:$/.test(clean)) clean += '\\';
   return clean.toLowerCase();
 }
@@ -159,7 +159,7 @@ function applyViewModeForFolder(folderPath) {
     const def = state.settings.defaultViewMode;
     if (def && def !== 'last' && isValidMode(def)) {
       nextMode = def;
-    } else if (isValidMode(state.globalViewMode)) {
+    } else if (def === 'last' && isValidMode(state.globalViewMode)) {
       nextMode = state.globalViewMode;
     } else {
       nextMode = 'list';

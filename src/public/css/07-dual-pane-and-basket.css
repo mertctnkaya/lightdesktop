@@ -54,3 +54,38 @@
 .dual-row-spacer { flex: 1 1 8px; min-width: 8px; align-self: stretch; }
 .dual-row-size { font-size: 11px; color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
 
+.basket-sel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #1a1a1a;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.basket-sel-all-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-muted);
+}
+.basket-sel-all-lbl input[type="checkbox"],
+.basket-item-chk {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.basket-item {
+  cursor: pointer;
+  user-select: none;
+}
+.basket-item.selected {
+  background: var(--bg-selected);
+  outline: 1px solid #0078d455;
+  outline-offset: -1px;
+}
+

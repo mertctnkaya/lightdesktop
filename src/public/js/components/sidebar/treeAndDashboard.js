@@ -259,6 +259,7 @@ function renderSidebarAndDashboard() {
 
     const card = document.createElement('div');
     card.className = 'drive-card';
+    card.dataset.path = d.path;
     card.innerHTML = `
       <div class="drive-top">
         <span class="drive-icon">💽</span>

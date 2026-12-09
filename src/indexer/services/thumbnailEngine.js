@@ -6,6 +6,7 @@ const path = require('node:path');
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const readline = require('node:readline');
 const {
+  CACHE_ROOT,
   THUMBS_DIR,
   db,
   cachedThumbSet,
@@ -66,13 +67,16 @@ async function tryExtractExifThumb(filePath, outPath) {
 }
 
 let resolvedFfmpegBin; // undefined = henüz kontrol edilmedi, null = yok, string = tam yol
-function getFfmpegBin() {
+function getFfmpegBin(forceRefresh = false) {
+  if (forceRefresh === true) resolvedFfmpegBin = undefined;
   if (resolvedFfmpegBin !== undefined) return resolvedFfmpegBin;
   const localCandidates = [
+    path.join(CACHE_ROOT, 'bin', 'ffmpeg.exe'),
     path.join(__dirname, 'ffmpeg.exe'),
     path.join(path.dirname(process.execPath || __dirname), 'ffmpeg.exe'),
     'C:\\ffmpeg\\bin\\ffmpeg.exe',
-  ];
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe') : '',
+  ].filter(Boolean);
   for (const c of localCandidates) {
     try {
       if (fs.existsSync(c)) {

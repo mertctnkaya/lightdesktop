@@ -16,7 +16,7 @@ function syncSettingsForm() {
     else el.value = String(v ?? '');
   };
   setVal('set-font-size', s.fontSize || 13);
-  setVal('set-default-view', s.defaultViewMode || 'last');
+  setVal('set-default-view', s.defaultViewMode || 'list');
   setVal('set-remember-folder-view', s.rememberFolderView !== false, true);
   setVal('set-folders-first', s.foldersFirst !== false, true);
   setVal('set-show-ext', s.showExtensions !== false, true);
@@ -40,6 +40,10 @@ function syncSettingsForm() {
   if (trimRow) trimRow.classList.toggle('hidden', (s.trimSaveMode || 'same') !== 'custom');
   setVal('set-video-autoplay', s.videoAutoplay !== false, true);
   setVal('set-video-loop', s.videoLoop, true);
+  setVal('set-video-dblclick-fs', Boolean(s.videoDblClickFullscreen), true);
+  setVal('set-analyzer-drilldown', s.analyzerSubfolderDrilldown !== false, true);
+  const qlFsChk = $('ql-dblclick-fs-chk');
+  if (qlFsChk) qlFsChk.checked = Boolean(s.videoDblClickFullscreen);
   applyAppSettings();
 }
 

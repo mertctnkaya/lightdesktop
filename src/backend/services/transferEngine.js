@@ -11,7 +11,7 @@ const idx = require('../../indexer-and-thumbs');
 const { markDirMutated, markDirsMutated, makeUniquePath } = require('./mutationTracker');
 const { releaseOpenStreamsForPaths } = require('./streamRegistry');
 const { pushUndoEntry, movePathSafe } = require('./undoService');
-const { sendPathsToRecycleBin, setLastKnownTrashCount } = require('./recycleBinService');
+const { sendPathsToRecycleBin, getLastKnownTrashCount, setLastKnownTrashCount } = require('./recycleBinService');
 const { recordAppError } = require('./loggerService');
 const { isPathProtected, moveToProtectedVault } = require('./protectedVaultService');
 
@@ -159,6 +159,7 @@ function createTransferJob(opts = {}) {
     organizeByDate: opts.organizeMode === 'copy'
       ? 'Tarihe Göre Kopyalanarak Klasörleniyor'
       : 'Tarihe Göre Taşınarak Klasörleniyor',
+    diffSync: 'Klasör Farkları Eşitleniyor',
   };
   const job = {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -169,6 +170,7 @@ function createTransferJob(opts = {}) {
     parentDir: opts.parentDir ? path.resolve(opts.parentDir) : '',
     organizeMode: opts.organizeMode === 'copy' ? 'copy' : 'move',
     outputFolderName: opts.outputFolderName || '',
+    syncItems: Array.isArray(opts.syncItems) ? opts.syncItems : [],
     conflict: opts.conflict || 'rename',
     permanent: Boolean(opts.permanent),
     pattern: opts.pattern || '{name}_{n}',
@@ -218,16 +220,45 @@ async function runRecycleBinJob(job) {
     $OutputEncoding = [System.Text.Encoding]::UTF8
     try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
     Add-Type -AssemblyName Microsoft.VisualBasic
+    $script:ldShell = $null
+    function Move-ToRecycleBinSafe($p, $isDir) {
+      try {
+        if ($isDir) {
+          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        } else {
+          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        }
+        return
+      } catch {
+        $firstErr = $_.Exception.Message
+        try {
+          if ($null -eq $script:ldShell) { $script:ldShell = New-Object -ComObject Shell.Application }
+          $rb = $script:ldShell.NameSpace(10)
+          if ($null -ne $rb) {
+            $rb.MoveHere($p, 0x414)
+            for ($w = 0; $w -lt 150; $w++) {
+              if (-not (Test-Path -LiteralPath $p)) { return }
+              Start-Sleep -Milliseconds 100
+            }
+          }
+        } catch {}
+        if (-not (Test-Path -LiteralPath $p)) { return }
+        if ($firstErr -match 'Win32') {
+          throw "Bu öğe (uzun yol veya sembolik bağlantı nedeniyle) Geri Dönüşüm Kutusu'na taşınamadı. Kalıcı silmek için Shift+Del kullanabilirsiniz."
+        }
+        throw $firstErr
+      }
+    }
     $lines = [System.IO.File]::ReadAllLines($env:LD_DEL_FILE, [System.Text.Encoding]::UTF8)
     foreach ($p in $lines) {
       while ($env:LD_PAUSE_FILE -and (Test-Path -LiteralPath $env:LD_PAUSE_FILE)) { Start-Sleep -Milliseconds 200 }
       if ([string]::IsNullOrWhiteSpace($p)) { continue }
       try {
         if (Test-Path -LiteralPath $p -PathType Container) {
-          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
+          Move-ToRecycleBinSafe $p $true
           [Console]::Out.WriteLine('OK|' + $p)
         } elseif (Test-Path -LiteralPath $p -PathType Leaf) {
-          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
+          Move-ToRecycleBinSafe $p $false
           [Console]::Out.WriteLine('OK|' + $p)
         } else {
           [Console]::Out.WriteLine('ERR|' + $p + '|Dosya veya klasör bulunamadı')
@@ -327,21 +358,26 @@ async function runRecycleBinJob(job) {
       proc.on('close', (code) => {
         clearInterval(ctlTimer);
         rl.close();
-        if (trashedPaths.length > 0) {
-          if (lastKnownTrashCount !== null) lastKnownTrashCount += trashedPaths.length;
-          const refreshDirs = Array.from(new Set(trashedPaths.map((p) => path.dirname(p))));
-          pushUndoEntry({
-            type: 'trash',
-            label: `Çöpe Taşıma (${trashedPaths.length} öğe)`,
-            items: trashedPaths.map((p) => ({ origPath: p })),
-            refreshDirs,
-          });
+        try {
+          if (trashedPaths.length > 0) {
+            const curTrashCount = getLastKnownTrashCount();
+            if (curTrashCount !== null) setLastKnownTrashCount(curTrashCount + trashedPaths.length);
+            const refreshDirs = Array.from(new Set(trashedPaths.map((p) => path.dirname(p))));
+            pushUndoEntry({
+              type: 'trash',
+              label: `Çöpe Taşıma (${trashedPaths.length} öğe)`,
+              items: trashedPaths.map((p) => ({ origPath: p })),
+              refreshDirs,
+            });
+          }
+          if (job.cancelled) return finishReject(new Error('İptal edildi'));
+          if (code !== 0 && stderrBuf.trim()) {
+            return finishReject(new Error(stderrBuf.trim()));
+          }
+          finishResolve();
+        } catch (e) {
+          finishReject(e);
         }
-        if (job.cancelled) return finishReject(new Error('İptal edildi'));
-        if (code !== 0 && stderrBuf.trim()) {
-          return finishReject(new Error(stderrBuf.trim()));
-        }
-        finishResolve();
       });
     });
   } finally {
@@ -349,6 +385,200 @@ async function runRecycleBinJob(job) {
     delete job._pauseFlagFile;
     await fsp.unlink(listFile).catch(() => {});
     await fsp.unlink(pauseFlagFile).catch(() => {});
+  }
+}
+
+async function removeEmptyDirsBottomUp(dirPath) {
+  let entries;
+  try {
+    entries = await fsp.readdir(dirPath, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  let hasRemaining = false;
+  for (const ent of entries) {
+    const full = path.join(dirPath, ent.name);
+    if (ent.isDirectory()) {
+      const subRemoved = await removeEmptyDirsBottomUp(full);
+      if (!subRemoved) hasRemaining = true;
+    } else {
+      hasRemaining = true;
+    }
+  }
+  if (!hasRemaining) {
+    try {
+      await fsp.rmdir(dirPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function checkTransferConflicts(sources = [], destDir = '') {
+  const cleanDest = destDir ? path.resolve(String(destDir)) : '';
+  const summary = {
+    hasConflicts: false,
+    conflictingDirs: 0,
+    conflictingFiles: 0,
+    sameSizeFiles: 0,
+    newFiles: 0,
+    sampleConflicts: [],
+  };
+  if (!cleanDest || !Array.isArray(sources) || sources.length === 0) return summary;
+
+  let yieldCount = 0;
+  for (const rawSrc of sources) {
+    if (!rawSrc) continue;
+    const src = path.resolve(String(rawSrc));
+    const destTarget = path.join(cleanDest, path.basename(src));
+    if (src.toLowerCase() === destTarget.toLowerCase()) continue;
+
+    let srcSt;
+    try {
+      srcSt = await fsp.stat(src);
+    } catch {
+      continue;
+    }
+
+    if (!srcSt.isDirectory()) {
+      let destSt = null;
+      try {
+        destSt = await fsp.stat(destTarget);
+      } catch {}
+      if (destSt) {
+        summary.conflictingFiles++;
+        if (!destSt.isDirectory() && destSt.size === srcSt.size) summary.sameSizeFiles++;
+        if (summary.sampleConflicts.length < 8) summary.sampleConflicts.push(path.basename(src));
+      } else {
+        summary.newFiles++;
+      }
+      continue;
+    }
+
+    let destRootSt = null;
+    try {
+      destRootSt = await fsp.stat(destTarget);
+    } catch {}
+    const rootMerge = Boolean(destRootSt && destRootSt.isDirectory());
+    if (destRootSt) {
+      if (rootMerge) summary.conflictingDirs++;
+      else {
+        summary.conflictingFiles++;
+        if (summary.sampleConflicts.length < 8) summary.sampleConflicts.push(path.basename(src));
+      }
+    }
+
+    const stack = [{ sDir: src, dDir: destTarget, checkDest: rootMerge }];
+    while (stack.length > 0) {
+      const { sDir, dDir, checkDest } = stack.pop();
+      let handle;
+      try {
+        handle = await fsp.opendir(sDir);
+      } catch {
+        continue;
+      }
+      for await (const dirent of handle) {
+        const sChild = path.join(sDir, dirent.name);
+        const dChild = path.join(dDir, dirent.name);
+        if (dirent.isDirectory()) {
+          let subMerge = false;
+          if (checkDest) {
+            try {
+              const dSt = await fsp.stat(dChild);
+              subMerge = dSt.isDirectory();
+              if (subMerge) summary.conflictingDirs++;
+            } catch {}
+          }
+          stack.push({ sDir: sChild, dDir: dChild, checkDest: subMerge });
+        } else {
+          if (checkDest) {
+            let dFileSt = null;
+            try {
+              dFileSt = await fsp.stat(dChild);
+            } catch {}
+            if (dFileSt) {
+              summary.conflictingFiles++;
+              try {
+                const sFileSt = await fsp.stat(sChild);
+                if (!dFileSt.isDirectory() && dFileSt.size === sFileSt.size) summary.sameSizeFiles++;
+              } catch {}
+              if (summary.sampleConflicts.length < 8) {
+                summary.sampleConflicts.push(path.relative(cleanDest, dChild));
+              }
+            } else {
+              summary.newFiles++;
+            }
+          } else {
+            summary.newFiles++;
+          }
+        }
+        yieldCount++;
+        if (yieldCount % 150 === 0) await new Promise((r) => setImmediate(r));
+      }
+    }
+  }
+
+  summary.hasConflicts = summary.conflictingDirs > 0 || summary.conflictingFiles > 0;
+  return summary;
+}
+
+async function mergeMoveDirSameDrive(srcDir, destDir, nextJob, movedPairs, createdDirs, refreshDirsSet) {
+  const handle = await fsp.opendir(srcDir);
+  for await (const dirent of handle) {
+    await waitWhilePaused(nextJob);
+    const sChild = path.join(srcDir, dirent.name);
+    let dChild = path.join(destDir, dirent.name);
+
+    if (dirent.isDirectory()) {
+      if (fs.existsSync(dChild)) {
+        const dSt = await fsp.stat(dChild).catch(() => null);
+        if (dSt && dSt.isDirectory()) {
+          await mergeMoveDirSameDrive(sChild, dChild, nextJob, movedPairs, createdDirs, refreshDirsSet);
+          continue;
+        }
+        if (nextJob.conflict === 'skip') {
+          pushJobLog(nextJob, dirent.name, 'Atlandı (hedefte dosya var)', 'skip');
+          continue;
+        }
+        if (nextJob.conflict === 'rename') {
+          dChild = makeUniquePath(dChild);
+          await fsp.rename(sChild, dChild);
+          idx.removeIndexedPath(sChild);
+          movedPairs.push({ from: sChild, to: dChild });
+          continue;
+        }
+        await releaseOpenStreamsForPaths([dChild]);
+        await fsp.rm(dChild, { recursive: true, force: true });
+      }
+      if (!fs.existsSync(dChild)) createdDirs.push(dChild);
+      await fsp.rename(sChild, dChild);
+      idx.removeIndexedPath(sChild);
+      movedPairs.push({ from: sChild, to: dChild });
+      refreshDirsSet.add(destDir);
+    } else {
+      nextJob.currentFile = dirent.name;
+      nextJob.currentTarget = dChild;
+      if (fs.existsSync(dChild)) {
+        if (nextJob.conflict === 'skip') {
+          pushJobLog(nextJob, dirent.name, 'Atlandı (mevcut)', 'skip');
+          continue;
+        }
+        if (nextJob.conflict === 'rename') {
+          dChild = makeUniquePath(dChild);
+        } else if (nextJob.conflict === 'overwrite') {
+          await releaseOpenStreamsForPaths([dChild]);
+          await fsp.rm(dChild, { recursive: true, force: true });
+        }
+      }
+      nextJob.currentTarget = dChild;
+      await fsp.rename(sChild, dChild);
+      idx.removeIndexedPath(sChild);
+      movedPairs.push({ from: sChild, to: dChild });
+      refreshDirsSet.add(destDir);
+      pushJobLog(nextJob, dirent.name, `→ ${dChild}`, 'ok');
+    }
   }
 }
 
@@ -432,6 +662,7 @@ async function processTransferQueue() {
             if (nextJob.doneFiles % 15 === 0) await new Promise((r) => setImmediate(r));
           }
           if (renamedPairs.length > 0) {
+            nextJob.renamedPairs = renamedPairs;
             pushUndoEntry({
               type: 'rename',
               label: `Toplu Adlandırma (${renamedPairs.length} öğe)`,
@@ -538,6 +769,113 @@ async function processTransferQueue() {
               refreshDirs: Array.from(new Set([parentDir, destBaseDir])),
             });
           }
+        } else if (nextJob.op === 'diffSync') {
+          const targetDirs = new Set();
+          const syncPlanFiles = [];
+          let totalBytes = 0;
+
+          for (const item of nextJob.syncItems || []) {
+            await waitWhilePaused(nextJob);
+            if (!item || !item.src || !item.dest) continue;
+            let st;
+            try {
+              st = await fsp.stat(item.src);
+            } catch (err) {
+              nextJob.errorCount++;
+              recordAppError('Klasör Eşitleme', item.src, err.message);
+              pushJobLog(nextJob, path.basename(item.src), err.message, 'error');
+              continue;
+            }
+            if (st.isDirectory()) {
+              const baseName = path.basename(item.src);
+              const sub = await collectFilesRecursive(item.src);
+              totalBytes += sub.totalBytes;
+              for (const relDir of sub.dirs) {
+                const subRel = relDir === baseName ? '' : relDir.slice(baseName.length + 1);
+                const tDir = subRel ? path.join(item.dest, subRel) : item.dest;
+                targetDirs.add(tDir);
+              }
+              for (const f of sub.files) {
+                const subRel = f.rel === baseName ? '' : f.rel.slice(baseName.length + 1);
+                const tFile = subRel ? path.join(item.dest, subRel) : item.dest;
+                targetDirs.add(path.dirname(tFile));
+                syncPlanFiles.push({ src: f.src, dest: tFile, size: f.size });
+              }
+            } else {
+              totalBytes += st.size;
+              targetDirs.add(path.dirname(item.dest));
+              syncPlanFiles.push({ src: item.src, dest: item.dest, size: st.size });
+            }
+          }
+
+          nextJob.totalBytes = totalBytes;
+          nextJob.totalFiles = syncPlanFiles.length;
+
+          const createdDirs = [];
+          const sortedDirs = Array.from(targetDirs).sort((a, b) => a.length - b.length);
+          for (const d of sortedDirs) {
+            await waitWhilePaused(nextJob);
+            if (!fs.existsSync(d)) createdDirs.push(d);
+            await fsp.mkdir(d, { recursive: true });
+          }
+
+          const copiedPairs = [];
+          const refreshDirsSet = new Set(sortedDirs);
+          if (nextJob.destDir) refreshDirsSet.add(nextJob.destDir);
+
+          for (const f of syncPlanFiles) {
+            await waitWhilePaused(nextJob);
+            let target = f.dest;
+            if (target.toLowerCase() === path.resolve(f.src).toLowerCase()) {
+              nextJob.doneFiles++;
+              nextJob.doneBytes += f.size;
+              continue;
+            }
+            if (fs.existsSync(target)) {
+              if (nextJob.conflict === 'skip') {
+                nextJob.doneBytes += f.size;
+                nextJob.doneFiles++;
+                updateJobRate(nextJob);
+                pushJobLog(nextJob, path.basename(f.src), 'Atlandı (mevcut)', 'skip');
+                continue;
+              }
+              if (nextJob.conflict === 'rename') {
+                target = makeUniquePath(target);
+              } else if (nextJob.conflict === 'overwrite') {
+                await releaseOpenStreamsForPaths([target]);
+              }
+            }
+
+            nextJob.currentFile = path.basename(f.src);
+            nextJob.currentTarget = target;
+            try {
+              await copyFileStreamSafe(f.src, target, nextJob);
+              copiedPairs.push({ from: f.src, to: target });
+              refreshDirsSet.add(path.dirname(target));
+              nextJob.doneFiles++;
+              updateJobRate(nextJob);
+              pushJobLog(nextJob, nextJob.currentFile, `→ ${target}`, 'ok');
+            } catch (err) {
+              if (nextJob.cancelled) throw err;
+              nextJob.doneFiles++;
+              nextJob.errorCount++;
+              updateJobRate(nextJob);
+              recordAppError('Klasör Eşitleme', f.src, err.message);
+              pushJobLog(nextJob, nextJob.currentFile, err.message, 'error');
+            }
+          }
+
+          const refreshDirs = Array.from(refreshDirsSet);
+          markDirsMutated(refreshDirs);
+          if (copiedPairs.length > 0) {
+            pushUndoEntry({
+              type: 'copy',
+              label: `${nextJob.title} (${copiedPairs.length} dosya)`,
+              items: copiedPairs,
+              cleanupEmptyDirs: createdDirs,
+              refreshDirs,
+            });
+          }
         } else {
           const sameDrive =
             nextJob.op === 'move' &&
@@ -547,6 +885,8 @@ async function processTransferQueue() {
           if (sameDrive) {
             nextJob.totalFiles = nextJob.sources.length;
             const movedPairs = [];
+            const createdDirsSame = [];
+            const refreshDirsSetSame = new Set([nextJob.destDir]);
             for (const src of nextJob.sources) {
               await waitWhilePaused(nextJob);
               let target = path.join(nextJob.destDir, path.basename(src));
@@ -557,6 +897,18 @@ async function processTransferQueue() {
               nextJob.currentFile = path.basename(src);
               nextJob.currentTarget = target;
               try {
+                const srcSt = await fsp.stat(src);
+                if (srcSt.isDirectory() && fs.existsSync(target)) {
+                  const tgtSt = await fsp.stat(target).catch(() => null);
+                  if (tgtSt && tgtSt.isDirectory()) {
+                    await mergeMoveDirSameDrive(src, target, nextJob, movedPairs, createdDirsSame, refreshDirsSetSame);
+                    await removeEmptyDirsBottomUp(src);
+                    refreshDirsSetSame.add(path.dirname(src));
+                    nextJob.doneFiles++;
+                    updateJobRate(nextJob);
+                    continue;
+                  }
+                }
                 if (fs.existsSync(target)) {
                   if (nextJob.conflict === 'skip') {
                     nextJob.doneFiles++;
@@ -564,12 +916,16 @@ async function processTransferQueue() {
                     continue;
                   }
                   if (nextJob.conflict === 'rename') target = makeUniquePath(target);
-                  else if (nextJob.conflict === 'overwrite') await fsp.rm(target, { recursive: true, force: true });
+                  else if (nextJob.conflict === 'overwrite') {
+                    await releaseOpenStreamsForPaths([target]);
+                    await fsp.rm(target, { recursive: true, force: true });
+                  }
                 }
                 nextJob.currentTarget = target;
                 await fsp.rename(src, target);
                 idx.removeIndexedPath(src);
                 movedPairs.push({ from: src, to: target });
+                refreshDirsSetSame.add(path.dirname(src));
                 nextJob.doneFiles++;
                 updateJobRate(nextJob);
                 pushJobLog(nextJob, nextJob.currentFile, `→ ${target}`, 'ok');
@@ -581,13 +937,15 @@ async function processTransferQueue() {
                 pushJobLog(nextJob, nextJob.currentFile, err.message, 'error');
               }
             }
+            const refreshListSame = Array.from(refreshDirsSetSame);
+            markDirsMutated(refreshListSame);
             if (movedPairs.length > 0) {
               pushUndoEntry({
                 type: 'move',
                 label: `Taşıma (${movedPairs.length} öğe)`,
                 items: movedPairs,
-                cleanupEmptyDirs: nextJob.createdDir ? [nextJob.createdDir] : [],
-                refreshDirs: Array.from(new Set([nextJob.destDir, ...movedPairs.map((p) => path.dirname(p.from))])),
+                cleanupEmptyDirs: nextJob.createdDir ? [nextJob.createdDir, ...createdDirsSame] : createdDirsSame,
+                refreshDirs: refreshListSame,
               });
             }
           } else {
@@ -625,6 +983,7 @@ async function processTransferQueue() {
                   continue;
                 }
                 if (nextJob.conflict === 'rename') target = makeUniquePath(target);
+                else if (nextJob.conflict === 'overwrite') await releaseOpenStreamsForPaths([target]);
               }
 
               nextJob.currentFile = path.basename(f.src);
@@ -661,7 +1020,7 @@ async function processTransferQueue() {
               for (const src of nextJob.sources) {
                 try {
                   const st = await fsp.stat(src);
-                  if (st.isDirectory()) await fsp.rm(src, { recursive: true, force: true });
+                  if (st.isDirectory()) await removeEmptyDirsBottomUp(src);
                 } catch {}
               }
             }
@@ -700,6 +1059,7 @@ async function processTransferQueue() {
 
 module.exports = {
   transferState,
+  checkTransferConflicts,
   computeQuickFileHash,
   copyFileStreamSafe,
   collectFilesRecursive,

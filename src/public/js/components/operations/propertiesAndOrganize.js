@@ -10,6 +10,10 @@ import { openFolderPickerModal } from '../shared/folderPickerModal.js';
 
 let propsReqSeq = 0;
 
+function bumpPropsReqSeq() {
+  return ++propsReqSeq;
+}
+
 async function showPropertiesModal(overridePaths = null) {
   const tab = getActiveTab();
   const targetPaths = (overridePaths && overridePaths.length > 0)
@@ -241,6 +245,7 @@ async function organizeCurrentFolderByDate() {
 
 
 export {
+  bumpPropsReqSeq,
   organizeCurrentFolderByDate,
   propsReqSeq,
   showPropertiesModal,

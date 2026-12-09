@@ -46,8 +46,7 @@
             <span class="muted-text">Özel görünümü kaydedilmemiş klasörlerde kullanılacak görünüm</span>
           </div>
           <select id="set-default-view">
-            <option value="last">Son kullanılan görünüm</option>
-            <option value="list">☰ Detaylı Liste</option>
+            <option value="list">☰ Detaylı Liste (Önerilen / Varsayılan)</option>
             <option value="dense">≡ Sıkışık Liste</option>
             <option value="compact">☷ Kompakt Liste</option>
             <option value="tiles">▤ Döşemeler (Tiles)</option>
@@ -55,6 +54,7 @@
             <option value="grid">⊞ Orta Kapaklar</option>
             <option value="grid-lg">⊞ Büyük Kapaklar</option>
             <option value="grid-xl">🖼️ Çok Büyük Galeri</option>
+            <option value="last">Son kullanılan görünüm</option>
           </select>
         </div>
         <label class="settings-row settings-check">
@@ -96,7 +96,7 @@
           </div>
           <select id="set-startup-mode">
             <option value="pc">🖥️ Bu bilgisayar</option>
-            <option value="last">🕒 Son kaldığım klasör</option>
+            <option value="last">🕒 Son kaldığım oturum (sekmeler, analiz &amp; çift panel)</option>
             <option value="custom">📂 Özel klasör yolu</option>
           </select>
         </div>
@@ -187,6 +187,13 @@
           </div>
           <input type="checkbox" id="set-video-loop" />
         </label>
+        <label class="settings-row settings-check">
+          <div class="settings-label-wrap">
+            <strong>Videoya çift tıklayınca tam ekran yap</strong>
+            <span class="muted-text">Kapalıyken videoya çift tıklamak tam ekrana geçmez</span>
+          </div>
+          <input type="checkbox" id="set-video-dblclick-fs" />
+        </label>
       </div>
 
       <div class="settings-group">
@@ -201,6 +208,13 @@
             <option value="single">Tek Tıkla Aç</option>
           </select>
         </div>
+        <label class="settings-row settings-check">
+          <div class="settings-label-wrap">
+            <strong>Analiz ekranında alt klasöre tıklayınca canlı analiz yap</strong>
+            <span class="muted-text">Açıksa alt klasörün canlı analizine geçer; kapalıysa klasörü doğrudan açar</span>
+          </div>
+          <input type="checkbox" id="set-analyzer-drilldown" />
+        </label>
         <div class="settings-row">
           <div class="settings-label-wrap">
             <strong>Çöp Kutusuna Taşıma Onayı</strong>

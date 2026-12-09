@@ -1,0 +1,143 @@
+  <!-- Klasör Karşılaştırma (Diff & Eşitleme) Modalı -->
+  <dialog id="folder-diff-dialog" class="modal-dialog folder-diff-dialog" closedby="any" aria-labelledby="diff-modal-title">
+    <div class="props-head diff-head">
+      <div class="props-head-title">
+        <span class="props-icon">⚖️</span>
+        <div>
+          <strong id="diff-modal-title">Klasör Karşılaştır (Diff &amp; Eşitleme)</strong>
+          <div id="diff-subtitle" class="muted-text">İki klasör arasındaki eksik, fazla ve değişen dosya/klasörleri bulun</div>
+        </div>
+      </div>
+      <div class="diff-head-actions">
+        <button type="button" id="btn-diff-from-dual" class="cmd-btn accent-outline hidden" title="Açık Çift Panel yollarını doldur ve karşılaştır">◫ Çift Panelden Al</button>
+        <button type="button" id="btn-diff-close" class="icon-btn" title="Kapat (Esc)">✕</button>
+      </div>
+    </div>
+
+    <div class="diff-paths-bar">
+      <div class="diff-path-group">
+        <label class="diff-path-lbl" for="diff-left-input">🟢 Sol Klasör</label>
+        <div class="diff-path-input-row">
+          <input id="diff-left-input" type="text" spellcheck="false" placeholder="Örn: E:\Klasor1" />
+          <button type="button" id="btn-diff-pick-left" class="cmd-btn" title="Sol klasörü seç">📂 Gözat</button>
+        </div>
+      </div>
+
+      <button type="button" id="btn-diff-swap" class="icon-btn diff-swap-btn" title="Sol ve Sağ klasörleri yer değiştir">⇄</button>
+
+      <div class="diff-path-group">
+        <label class="diff-path-lbl" for="diff-right-input">🔵 Sağ Klasör</label>
+        <div class="diff-path-input-row">
+          <input id="diff-right-input" type="text" spellcheck="false" placeholder="Örn: D:\Klasor2" />
+          <button type="button" id="btn-diff-pick-right" class="cmd-btn" title="Sağ klasörü seç">📂 Gözat</button>
+        </div>
+      </div>
+
+      <div class="diff-run-col">
+        <button type="button" id="btn-diff-run" class="cmd-btn primary diff-run-btn">⚖️ Karşılaştır</button>
+        <button type="button" id="btn-diff-cancel" class="cmd-btn danger-hover hidden">⏹ Durdur</button>
+      </div>
+    </div>
+
+    <div class="diff-options-bar">
+      <label class="diff-opt-inline">
+        <span>Kapsam:</span>
+        <select id="diff-scope" class="cmd-select">
+          <option value="recursive" selected>🌳 Alt Klasörler Dahil</option>
+          <option value="shallow">📂 Sadece 1. Düzey (Hızlı)</option>
+        </select>
+      </label>
+      <label class="diff-opt-inline">
+        <span>Kriter:</span>
+        <select id="diff-compare-mode" class="cmd-select">
+          <option value="size_mtime" selected>Ad + Boyut + Tarih</option>
+          <option value="size">Sadece Ad + Boyut</option>
+          <option value="name">Sadece İsim (Eksik / Fazla)</option>
+          <option value="hash">İçerik Özeti (Hızlı Hash)</option>
+        </select>
+      </label>
+      <label class="diff-opt-check" title="desktop.ini, Thumbs.db, .DS_Store ve gizli sistem öğelerini atla">
+        <input type="checkbox" id="chk-diff-ignore-junk" checked />
+        <span>Sistem/çöp dosyalarını yoksay</span>
+      </label>
+      <label class="diff-opt-check" title="Tamamen eksik olan klasörlerin içindekileri üst klasörde grupla">
+        <input type="checkbox" id="chk-diff-collapse-dirs" checked />
+        <span>Eksik klasör içlerini grupla</span>
+      </label>
+    </div>
+
+    <div id="diff-progress-bar" class="diff-progress-bar hidden">
+      <div class="diff-progress-spinner"></div>
+      <span id="diff-progress-text">Taranıyor...</span>
+    </div>
+
+    <div id="diff-summary-banner" class="diff-summary-banner hidden">
+      <div class="diff-sum-card left">
+        <div class="diff-sum-title" id="diff-sum-left-title">Sol</div>
+        <div class="diff-sum-stats" id="diff-sum-left-stats">0 öğe</div>
+      </div>
+      <div class="diff-sum-center">
+        <div id="diff-sum-delta" class="diff-sum-delta">Eşit</div>
+      </div>
+      <div class="diff-sum-card right">
+        <div class="diff-sum-title" id="diff-sum-right-title">Sağ</div>
+        <div class="diff-sum-stats" id="diff-sum-right-stats">0 öğe</div>
+      </div>
+    </div>
+
+    <div class="diff-filter-bar">
+      <div class="diff-filter-pills">
+        <button type="button" class="diff-filter-pill active" data-diff-filter="all_diff">⚡ Farklar (<span id="diff-cnt-all-diff">0</span>)</button>
+        <button type="button" class="diff-filter-pill" data-diff-filter="left_only">🟢 Sadece Solda (<span id="diff-cnt-left">0</span>)</button>
+        <button type="button" class="diff-filter-pill" data-diff-filter="right_only">🔵 Sadece Sağda (<span id="diff-cnt-right">0</span>)</button>
+        <button type="button" class="diff-filter-pill" data-diff-filter="different">🟠 Farklı (<span id="diff-cnt-diff">0</span>)</button>
+        <button type="button" class="diff-filter-pill" data-diff-filter="equal">⚪ Eşit (<span id="diff-cnt-equal">0</span>)</button>
+        <button type="button" class="diff-filter-pill" data-diff-filter="all">📑 Tümü (<span id="diff-cnt-all">0</span>)</button>
+      </div>
+      <div class="diff-filter-controls">
+        <input id="diff-search-input" class="diff-search-input" type="search" placeholder="Yol veya dosya adı ara..." spellcheck="false" />
+        <select id="diff-kind-filter" class="cmd-select" title="Öğe Türü">
+          <option value="all">Tümü</option>
+          <option value="file">Sadece Dosyalar</option>
+          <option value="dir">Sadece Klasörler</option>
+        </select>
+        <select id="diff-sort-by" class="cmd-select" title="Sıralama">
+          <option value="status">Duruma Göre</option>
+          <option value="name">Ada Göre</option>
+          <option value="sizeDiff">Boyut Farkına Göre</option>
+          <option value="leftSize">Sol Boyuta Göre</option>
+          <option value="rightSize">Sağ Boyuta Göre</option>
+          <option value="mtime">Tarihe Göre</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="diff-table-wrap" class="diff-table-wrap">
+      <div class="diff-table-header">
+        <div class="diff-col-chk"><input type="checkbox" id="chk-diff-select-all" title="Görünürleri Seç" /></div>
+        <div class="diff-col-status">Durum</div>
+        <div class="diff-col-path">Öğe / Göreli Yol</div>
+        <div class="diff-col-side">Sol (Boyut / Tarih)</div>
+        <div class="diff-col-side">Sağ (Boyut / Tarih)</div>
+        <div class="diff-col-actions">İşlemler</div>
+      </div>
+      <div id="diff-list-body" class="diff-list-body">
+        <div class="diff-empty-state">Sol ve sağ klasörleri seçip <strong>⚖️ Karşılaştır</strong> düğmesine basın.</div>
+      </div>
+      <div id="diff-load-more-wrap" class="diff-load-more-wrap hidden">
+        <button type="button" id="btn-diff-load-more" class="cmd-btn">Daha Fazla Göster</button>
+      </div>
+    </div>
+
+    <div class="props-footer diff-footer">
+      <span id="diff-selection-info" class="muted-text" style="font-size:12px;">Hazır</span>
+      <div class="diff-footer-btns">
+        <button type="button" id="btn-diff-sync-right" class="cmd-btn primary" disabled title="Seçili öğeleri (veya soldaki eksikleri) sağ klasöre kopyala">➡ Sağa Kopyala</button>
+        <button type="button" id="btn-diff-sync-left" class="cmd-btn accent-outline" disabled title="Seçili öğeleri (veya sağdaki eksikleri) sol klasöre kopyala">⬅ Sola Kopyala</button>
+        <button type="button" id="btn-diff-copy-report" class="cmd-btn" disabled title="Fark özetini panoya kopyala">📋 Rapor Kopyala</button>
+        <button type="button" id="btn-diff-export-csv" class="cmd-btn" disabled title="CSV dosyası olarak indir">💾 CSV</button>
+        <button type="button" id="btn-diff-rescan" class="cmd-btn" disabled title="Tekrar tara">↻ Yeniden Tara</button>
+        <button type="button" id="btn-diff-done" class="cmd-btn">✓ Kapat</button>
+      </div>
+    </div>
+  </dialog>

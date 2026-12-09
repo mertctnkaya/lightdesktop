@@ -1,15 +1,15 @@
 import { state } from '../../store/appState.js';
 import { $, esc } from '../../utils/dom.js';
-import { restoreTabAnalyzerView } from '../analyzer/analyzerAndDuplicates.js';
+import { openAnalyzer, restoreTabAnalyzerView } from '../analyzer/analyzerAndDuplicates.js';
 import { cancelPendingThumbs, scheduleThumbBatch } from '../scroller/thumbLoaderAndStoryboard.js';
 import { renderSmartViewsSidebar } from '../sidebar/smartViews.js';
 import { applySortAndFilter, applyViewModeForFolder, closeColFilterPopover } from '../scroller/columnHeadersAndStudio.js';
 import { updateListHeaderIndicators } from '../../core/filterAndSortEngine.js';
-import { renderRecentDashboardSections, updateSidebarActive } from '../sidebar/treeAndDashboard.js';
+import { renderRecentDashboardSections, renderSidebarAndDashboard, updateSidebarActive } from '../sidebar/treeAndDashboard.js';
 import { updateStatusCounts, updateToolbarButtons } from '../scroller/selectionAndMarquee.js';
 import { api } from '../../services/apiClient.js';
 import { formatBytes } from '../../utils/formatters.js';
-import { recordRecentFolder } from '../../services/preferencesService.js';
+import { recordRecentFolder, saveSessionState } from '../../services/preferencesService.js';
 import { renderVirtualList } from '../scroller/virtualScroller.js';
 import { toast } from '../shared/toast.js';
 import { showPromptModal } from '../shared/promptModal.js';
@@ -42,6 +42,8 @@ function createTab(targetPath = 'PC', activate = true) {
     historyIndex: 0,
     viewType: 'explorer', // 'explorer' | 'analyzer'
     analyzerPath: '',
+    analyzerHistory: [],
+    analyzerHistoryIndex: -1,
     analyzerData: null,
     analyzerLoading: false,
     dupesData: null,
@@ -55,6 +57,7 @@ function createTab(targetPath = 'PC', activate = true) {
     navigateTo(targetPath, { pushHistory: false });
   }
   renderTabs();
+  saveSessionState();
   return tab;
 }
 
@@ -95,8 +98,13 @@ function switchToTab(t) {
   saveCurrentTabScroll();
   state.activeTabId = t.id;
   renderTabs();
+  saveSessionState();
   if (t.viewType === 'analyzer') {
-    restoreTabAnalyzerView(t);
+    if (!t.analyzerData && !t.analyzerLoading && t.analyzerPath) {
+      openAnalyzer(t.analyzerPath, 'auto', { pushHistory: false });
+    } else {
+      restoreTabAnalyzerView(t);
+    }
   } else {
     navigateTo(t.path, { pushHistory: false, restoreScroll: true });
   }
@@ -133,12 +141,17 @@ function closeTab(id) {
     const next = state.tabs[Math.min(idx, state.tabs.length - 1)];
     state.activeTabId = next.id;
     if (next.viewType === 'analyzer') {
-      restoreTabAnalyzerView(next);
+      if (!next.analyzerData && !next.analyzerLoading && next.analyzerPath) {
+        openAnalyzer(next.analyzerPath, 'auto', { pushHistory: false });
+      } else {
+        restoreTabAnalyzerView(next);
+      }
     } else {
       navigateTo(next.path, { pushHistory: false, restoreScroll: true });
     }
   }
   renderTabs();
+  saveSessionState();
 }
 
 async function navigateTo(targetPath, { pushHistory = true, forceRefresh = false, restoreScroll = false, preserveScroll = false } = {}) {
@@ -188,6 +201,7 @@ async function navigateTo(targetPath, { pushHistory = true, forceRefresh = false
   renderBreadcrumbs(targetPath);
   updateNavButtons();
   updateSidebarActive(targetPath);
+  saveSessionState();
 
   if (targetPath === 'PC') {
     $('trash-bar').classList.add('hidden');
@@ -220,6 +234,7 @@ async function navigateTo(targetPath, { pushHistory = true, forceRefresh = false
     tab.path = data.path;
     tab.title = getFolderTitle(data.path);
     renderTabs();
+    saveSessionState();
 
     // Kullanıcı yanıt beklerken başka sekmeye geçtiyse aktif ekranı bozma
     if (state.activeTabId !== reqTabId || tab.viewType !== 'explorer') return;
@@ -275,6 +290,16 @@ async function navigateTo(targetPath, { pushHistory = true, forceRefresh = false
     }
   } catch (err) {
     toast(`Klasör açılamadı: ${err.message}`, 'error');
+    if (/^[a-zA-Z]:/.test(String(targetPath || ''))) {
+      api('/api/init?refresh=1', { silentErrors: true })
+        .then((d) => {
+          if (d && Array.isArray(d.drives)) {
+            state.drives = d.drives;
+            renderSidebarAndDashboard();
+          }
+        })
+        .catch(() => {});
+    }
     if (state.activeTabId === reqTabId && tab.viewType === 'explorer') {
       state.rawItems = [];
       state.viewItems = [];
@@ -304,6 +329,15 @@ async function navigateTo(targetPath, { pushHistory = true, forceRefresh = false
 function updateNavButtons() {
   const tab = getActiveTab();
   if (!tab) return;
+  if (tab.viewType === 'analyzer') {
+    const aHist = Array.isArray(tab.analyzerHistory) ? tab.analyzerHistory : [];
+    const aIdx = typeof tab.analyzerHistoryIndex === 'number' ? tab.analyzerHistoryIndex : -1;
+    $('btn-back').disabled = aIdx <= 0 && !tab.path;
+    $('btn-forward').disabled = aIdx >= aHist.length - 1;
+    const curA = String(tab.analyzerPath || '').trim().replace(/\\+$/, '');
+    $('btn-up').disabled = !curA || /^[a-zA-Z]:$/.test(curA);
+    return;
+  }
   $('btn-back').disabled = tab.historyIndex <= 0;
   $('btn-forward').disabled = tab.historyIndex >= tab.history.length - 1;
   $('btn-up').disabled = tab.path === 'PC';
@@ -390,6 +424,61 @@ async function activateItem(item) {
 }
 
 
+function restoreSessionTabs(session, sanitizePathFn = (p) => p) {
+  if (!session || !Array.isArray(session.tabs) || session.tabs.length === 0) return false;
+  const restored = [];
+  for (let i = 0; i < session.tabs.length; i++) {
+    const raw = session.tabs[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const cleanPath = sanitizePathFn(raw.path || 'PC') || 'PC';
+    const rawAnalyzer = raw.analyzerPath ? sanitizePathFn(raw.analyzerPath) : '';
+    const keepAnalyzer = raw.viewType === 'analyzer' && Boolean(rawAnalyzer && rawAnalyzer !== 'PC' && rawAnalyzer !== 'TRASH');
+
+    const rawHist = Array.isArray(raw.history) && raw.history.length > 0 ? raw.history : [cleanPath];
+    const cleanHist = rawHist.map((hp) => sanitizePathFn(hp) || 'PC');
+    const histIdx = Math.max(0, Math.min(cleanHist.length - 1, Number(raw.historyIndex) || 0));
+
+    const rawAHist = Array.isArray(raw.analyzerHistory) ? raw.analyzerHistory.map((hp) => sanitizePathFn(hp)).filter((hp) => hp && hp !== 'PC' && hp !== 'TRASH') : [];
+    const aHist = rawAHist.length > 0 ? rawAHist : (keepAnalyzer ? [rawAnalyzer] : []);
+    const aIdx = aHist.length > 0
+      ? Math.max(0, Math.min(aHist.length - 1, Number(raw.analyzerHistoryIndex) >= 0 ? Number(raw.analyzerHistoryIndex) : aHist.length - 1))
+      : -1;
+
+    const id = 'tab_' + Date.now().toString(36) + '_' + i + Math.random().toString(36).slice(2, 5);
+    restored.push({
+      id,
+      path: cleanPath,
+      title: cleanPath === 'PC' ? 'Bu bilgisayar' : getFolderTitle(cleanPath),
+      history: cleanHist,
+      historyIndex: histIdx,
+      viewType: keepAnalyzer ? 'analyzer' : 'explorer',
+      analyzerPath: keepAnalyzer ? rawAnalyzer : '',
+      analyzerHistory: aHist,
+      analyzerHistoryIndex: aIdx,
+      analyzerData: null,
+      analyzerLoading: false,
+      dupesData: null,
+      dupesLoading: false,
+      dupesError: '',
+      scrollTop: Math.max(0, Number(raw.scrollTop) || 0),
+    });
+  }
+  if (restored.length === 0) return false;
+
+  state.tabs = restored;
+  const activeIdx = Math.max(0, Math.min(restored.length - 1, Number(session.activeTabIndex) || 0));
+  const active = restored[activeIdx];
+  state.activeTabId = active.id;
+  renderTabs();
+
+  if (active.viewType === 'analyzer') {
+    openAnalyzer(active.analyzerPath || active.path, 'auto', { pushHistory: false });
+  } else {
+    navigateTo(active.path, { pushHistory: false, restoreScroll: true });
+  }
+  return true;
+}
+
 export {
   activateItem,
   closeTab,
@@ -399,6 +488,8 @@ export {
   navigateTo,
   renderBreadcrumbs,
   renderTabs,
+  restoreSessionTabs,
+  saveCurrentTabScroll,
   shouldOpenInQuickLook,
   updateNavButtons,
   updateTrashBadge,

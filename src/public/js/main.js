@@ -1,11 +1,11 @@
 import { api } from './services/apiClient.js';
 import { state } from './store/appState.js';
-import { createTab, getActiveTab, navigateTo, updateTrashBadge, updateUndoButton } from './components/navigation/tabsAndRouter.js';
+import { createTab, getActiveTab, navigateTo, restoreSessionTabs, saveCurrentTabScroll, updateTrashBadge, updateUndoButton } from './components/navigation/tabsAndRouter.js';
 import { $ } from './utils/dom.js';
 import { renderSidebarAndDashboard } from './components/sidebar/treeAndDashboard.js';
-import { renderBasket } from './components/operations/basketAndDualPane.js';
+import { navigateDual, renderBasket, updateBasketActionButtons } from './components/operations/basketAndDualPane.js';
 import { toast } from './components/shared/toast.js';
-import { loadUiPrefs, restoreWindowBounds, setupWindowBoundsPersistence } from './services/preferencesService.js';
+import { loadSessionState, loadUiPrefs, restoreWindowBounds, saveSessionState, setupWindowBoundsPersistence } from './services/preferencesService.js';
 import { bindEvents } from './events/bindEvents.js';
 import { bindCommandPaletteHandlers } from './components/palette/commandPalette.js';
 import { bindDragShelfHandlers } from './components/sidebar/dragShelf.js';
@@ -17,6 +17,9 @@ import { pollIndexStatus } from './components/analyzer/analyzerAndDuplicates.js'
 import { pollTransferStatus } from './components/operations/processAndErrorCenter.js';
 import { openWelcomeSetupDialog } from './components/settings/settingsAndWelcome.js';
 import { bindActivityLogHandlers, refreshActivitySettingsUI } from './components/settings/activityLogModal.js';
+import { bindFolderDiffHandlers } from './components/operations/folderDiffModal.js';
+import { bindFolderTreeHandlers } from './components/operations/folderTreeModal.js';
+import { bindFfmpegSetupHandlers } from './components/quicklook/ffmpegSetupModal.js';
 
 const UI_BOOT_MARKS = [{ stage: 'main.js modul yuklendi', epochMs: Date.now() }];
 let uiProfileFlushed = false;
@@ -53,17 +56,58 @@ async function hydrateInitData(openInitialTab = false) {
     renderSidebarAndDashboard();
     renderBasket();
     if (openInitialTab) {
-      let startTarget = urlOpenPath || '';
-      if (!startTarget) {
-        if (state.settings.startupMode === 'last') {
-          try { startTarget = localStorage.getItem('ld_last_folder') || 'PC'; } catch { startTarget = 'PC'; }
-        } else if (state.settings.startupMode === 'custom' && state.settings.startupPath) {
-          startTarget = state.settings.startupPath;
-        } else {
-          startTarget = 'PC';
+      const sanitizeStartupPath = (rawTarget) => {
+        const clean = String(rawTarget || '').trim();
+        if (!clean) return 'PC';
+        if (/^[a-zA-Z]:/.test(clean) && Array.isArray(state.drives) && state.drives.length > 0) {
+          const drvId = clean.slice(0, 2).toUpperCase();
+          const drvOk = state.drives.some((d) => String(d.id || '').toUpperCase() === drvId);
+          if (!drvOk) {
+            toast(`Çıkarılmış sürücü (${drvId}) yerine "Bu bilgisayar" açıldı`);
+            try {
+              if ((localStorage.getItem('ld_last_folder') || '').toUpperCase().startsWith(drvId)) {
+                localStorage.setItem('ld_last_folder', 'PC');
+              }
+            } catch {}
+            return 'PC';
+          }
+        }
+        return clean;
+      };
+
+      let restoredSession = false;
+      if (!urlOpenPath && state.settings.startupMode === 'last') {
+        const session = loadSessionState();
+        if (session && restoreSessionTabs(session, sanitizeStartupPath)) {
+          restoredSession = true;
+          if (session.dualOpen) {
+            const dualCand = sanitizeStartupPath(session.dualPath || '');
+            const validDual = (dualCand && dualCand !== 'PC' && dualCand !== 'TRASH')
+              ? dualCand
+              : (state.drives[0]?.path || 'C:\\');
+            state.dualOpen = true;
+            $('dual-pane')?.classList.remove('hidden');
+            $('btn-dual-pane')?.classList.add('active');
+            navigateDual(validDual, true);
+            updateBasketActionButtons();
+          }
         }
       }
-      createTab(startTarget || 'PC', true);
+
+      if (!restoredSession) {
+        let startTarget = urlOpenPath || '';
+        if (!startTarget) {
+          if (state.settings.startupMode === 'last') {
+            try { startTarget = localStorage.getItem('ld_last_folder') || 'PC'; } catch { startTarget = 'PC'; }
+          } else if (state.settings.startupMode === 'custom' && state.settings.startupPath) {
+            startTarget = state.settings.startupPath;
+          } else {
+            startTarget = 'PC';
+          }
+        }
+        startTarget = sanitizeStartupPath(startTarget);
+        createTab(startTarget || 'PC', true);
+      }
       api('/api/init?refresh=1', { timeoutMs: 6000, silentErrors: true }).then((fresh) => {
         if (!fresh || !Array.isArray(fresh.drives) || fresh.drives.length === 0) return;
         const oldSig = state.drives.map((d) => `${d.id}:${d.label}`).join('|');
@@ -98,11 +142,22 @@ async function init() {
   try { setupHoverVideoStoryboard(); } catch {}
   try { setupViewportResizeObserver(); } catch {}
   try { bindActivityLogHandlers(); } catch {}
+  try { bindFolderDiffHandlers(); } catch {}
+  try { bindFolderTreeHandlers(); } catch {}
+  try { bindFfmpegSetupHandlers(); } catch {}
   if (!(window.chrome && window.chrome.webview)) {
     await restoreWindowBounds();
     if (window.__ldMarkStartup) window.__ldMarkStartup('restoreWindowBounds() bitti');
   }
   try { setupWindowBoundsPersistence(); } catch {}
+  const persistSessionNow = () => {
+    try {
+      saveCurrentTabScroll();
+      saveSessionState();
+    } catch {}
+  };
+  window.addEventListener('beforeunload', persistSessionNow);
+  window.addEventListener('pagehide', persistSessionNow);
 
   const ok = await hydrateInitData(true);
   pollIndexStatus();

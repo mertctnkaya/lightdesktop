@@ -117,6 +117,7 @@
         <button id="btn-folder-sizes" class="cmd-btn" title="Klasörlerin Toplam Boyutunu Sıralı Hesapla">📏 Boyutlar</button>
         <button id="btn-organize-date" class="cmd-btn" title="Dosyaları Yıl/Ay Klasörlerine Otomatik Ayır">📅 Tarihle Klasörle</button>
         <button id="btn-dual-pane" class="cmd-btn accent-outline" title="Çift Panel Görünümü (F3)">◫ Çift Panel (F3)</button>
+        <button id="btn-folder-diff" class="cmd-btn" title="İki Klasörü Karşılaştır / Fark Bul (Ctrl+Shift+D)">⚖️ Karşılaştır</button>
         <button id="btn-analyze" class="cmd-btn" title="Neler Dolduruyor? Disk &amp; Klasör Analizi">📊 Analiz</button>
         <button id="btn-basket" class="cmd-btn" title="Çoklu Klasör Toplama Sepeti (B)">🧺 Sepet (<span id="basket-count">0</span>)</button>
         <button id="btn-open-trash" class="cmd-btn" title="Çöp Kutusunu Görüntüle">🗑️ Çöp (<span id="cmd-trash-count">0</span>)</button>
@@ -355,6 +356,11 @@
               <div class="analyzer-panel">
                 <h3>📂 En Büyük Alt Klasörler</h3>
                 <div id="top-folders-list" class="analyzer-list"></div>
+                <div id="analyzer-subfolder-hint" class="analyzer-subfolder-hint">
+                  <span id="analyzer-subfolder-hint-text"></span>
+                  <button type="button" id="btn-analyzer-toggle-click-mode" class="analyzer-hint-link">buraya tıklayın</button>
+                  <span>(veya Ayarlar'dan değiştirin).</span>
+                </div>
               </div>
             </div>
           </div>
@@ -462,6 +468,7 @@
           <button id="dual-btn-copy-here" class="cmd-btn">📋 Kopyala</button>
           <button id="dual-btn-basket-move-here" class="cmd-btn accent-outline" title="Sepetteki tüm öğeleri sağ paneldeki klasöre taşı" disabled>🧺 Sepeti Taşı (<span id="dual-basket-count">0</span>)</button>
           <button id="dual-btn-mkdir" class="cmd-btn">＋ Klasör</button>
+          <button id="dual-btn-compare" class="cmd-btn accent-outline" title="Sol ve Sağ Paneldeki Klasörleri Karşılaştır">⚖️ Karşılaştır</button>
         </div>
         <div id="dual-list" class="dual-list"></div>
       </aside>
@@ -473,6 +480,13 @@
           <button id="btn-close-basket" class="icon-btn small">✕</button>
         </div>
         <div class="basket-hint">Farklı klasörlerden seçtiğiniz dosyaları <code>B</code> tuşuyla buraya biriktirip ana panele veya sağ yan panele taşıyabilirsiniz.</div>
+        <div id="basket-sel-bar" class="basket-sel-bar hidden">
+          <label class="basket-sel-all-lbl">
+            <input type="checkbox" id="chk-basket-select-all" />
+            <span id="basket-sel-count">0 / 0 seçili</span>
+          </label>
+          <button type="button" id="btn-basket-remove-sel" class="cmd-btn danger-hover hidden" style="padding:2px 7px;font-size:11.5px;">Seçilileri Çıkar</button>
+        </div>
         <div id="basket-list" class="basket-list"></div>
         <div class="basket-footer">
           <button id="btn-basket-move-here" class="cmd-btn primary" style="width:100%">📥 Ana Panele Taşı</button>
@@ -520,6 +534,9 @@
   <!-- @include modals/settings-modal.html -->
   <!-- @include modals/vault-modal.html -->
   <!-- @include modals/activity-log-modal.html -->
+  <!-- @include modals/folder-diff-modal.html -->
+  <!-- @include modals/folder-tree-modal.html -->
+  <!-- @include modals/ffmpeg-setup-modal.html -->
   <!-- @include modals/folder-picker-modal.html -->
   <!-- @include modals/zip-modal.html -->
   <!-- @include modals/welcome-modal.html -->

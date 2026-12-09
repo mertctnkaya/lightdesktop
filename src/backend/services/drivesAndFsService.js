@@ -6,6 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const idx = require('../../indexer-and-thumbs');
 const { runPowerShellEnv } = require('../utils/psRunner');
+const { getMediaResidualAngle } = require('./mediaRotationService');
 
 // ---------- Sürücü Bilgileri (Anında statfsSync + SSD Etiket Önbelleği + Arka Plan PS Tazeleme) ----------
 const DRIVE_LABELS_FILE = path.join(idx.CACHE_ROOT, 'drive-labels.json');
@@ -71,7 +72,7 @@ function refreshDrivesFromPowerShell() {
       const parsed = JSON.parse(out || '[]');
       const arr = Array.isArray(parsed) ? parsed : [parsed];
       const list = arr
-        .filter((d) => d && d.DeviceID)
+        .filter((d) => d && d.DeviceID && Number(d.Size) > 0 && fs.existsSync(`${d.DeviceID}\\`))
         .map((d) => {
           const total = Number(d.Size) || 0;
           const free = Number(d.FreeSpace) || 0;
@@ -145,7 +146,15 @@ async function listDirectory(dirPath, forceRefresh = false) {
   let resolved = path.resolve(dirPath);
   if (/^[a-zA-Z]:$/.test(resolved)) resolved += '\\';
 
-  const handle = await fsp.opendir(resolved, { bufferSize: 128 });
+  let handle;
+  try {
+    handle = await fsp.opendir(resolved, { bufferSize: 128 });
+  } catch (err) {
+    if (err && err.code === 'ENOENT' && /^[a-zA-Z]:/.test(resolved)) {
+      drivesCache.ts = 0;
+    }
+    throw err;
+  }
   const rawEntries = [];
   for await (const dirent of handle) {
     if (dirent.name.toLowerCase() === '.lightdesktopvault') continue;
@@ -176,6 +185,7 @@ async function listDirectory(dirPath, forceRefresh = false) {
         size: cached.size,
         mtime: cached.mtime,
         ctime: cached.ctime,
+        rotateDeg: entry.isDir ? 0 : getMediaResidualAngle(entry.path),
         hasCachedThumb: thumbKey ? idx.getThumbCacheInfo(entry.path, cached.mtime, cached.size).cached : false,
       };
     } else {
@@ -201,6 +211,7 @@ async function listDirectory(dirPath, forceRefresh = false) {
           size,
           mtime,
           ctime,
+          rotateDeg: entry.isDir ? 0 : getMediaResidualAngle(entry.path),
           hasCachedThumb: entry.isDir ? false : idx.getThumbCacheInfo(entry.path, mtime, size).cached,
         };
       })
@@ -225,7 +236,15 @@ async function listSubdirs(dirPath) {
   let resolved = path.resolve(dirPath);
   if (/^[a-zA-Z]:$/.test(resolved)) resolved += '\\';
 
-  const handle = await fsp.opendir(resolved, { bufferSize: 128 });
+  let handle;
+  try {
+    handle = await fsp.opendir(resolved, { bufferSize: 128 });
+  } catch (err) {
+    if (err && err.code === 'ENOENT' && /^[a-zA-Z]:/.test(resolved)) {
+      drivesCache.ts = 0;
+    }
+    throw err;
+  }
   const dirs = [];
   for await (const dirent of handle) {
     if (!dirent.isDirectory()) continue;

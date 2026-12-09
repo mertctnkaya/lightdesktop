@@ -6,9 +6,9 @@ import { applyDashSectionVisibility, renderRecentDashboardSections, renderRecent
 import { toast } from '../components/shared/toast.js';
 import { batchRenameSelected, createNewFolder, deleteFromTrash, deleteSelected, emptyTrash, enqueueTransfer, openExternally, pasteToCurrentFolder, performUndo, renameSelected, restoreFromTrash, setClipboard } from '../components/operations/fileActions.js';
 import { applySortAndFilter, applyViewModeForFolder, closeColFilterPopover, getMatchedStudioItems, normalizeFolderKey, openColFilterPopover, resetColumnWidths, saveFolderViews, setupListColumnResizers, updateStudioMatchPreview } from '../components/scroller/columnHeadersAndStudio.js';
-import { calculateCurrentFolderSizes, executeGlobalSearch, findAndRenderDuplicates, openAnalyzer, pollIndexStatus, startBackgroundIndex, togglePin } from '../components/analyzer/analyzerAndDuplicates.js';
+import { calculateCurrentFolderSizes, executeGlobalSearch, findAndRenderDuplicates, openAnalyzer, pollIndexStatus, startBackgroundIndex, togglePin, updateAnalyzerSubfolderHint } from '../components/analyzer/analyzerAndDuplicates.js';
 import { clearDupSelection, getDupSelectedPaths, openQuickLookForSelectedDup, selectDupPathForContextMenu } from '../components/analyzer/duplicatesPanel.js';
-import { organizeCurrentFolderByDate, propsReqSeq, showPropertiesModal } from '../components/operations/propertiesAndOrganize.js';
+import { bumpPropsReqSeq, organizeCurrentFolderByDate, showPropertiesModal } from '../components/operations/propertiesAndOrganize.js';
 import { api, localClientErrors, reportClientError } from '../services/apiClient.js';
 import { getLayoutMetrics, renderVirtualList, updateSelectionDomInPlace } from '../components/scroller/virtualScroller.js';
 import { cancelPendingThumbs, loadSingleThumb, scheduleThumbBatch } from '../components/scroller/thumbLoaderAndStoryboard.js';
@@ -21,16 +21,18 @@ import { closeSmartView, openSmartView, renderSmartViewsSidebar, saveSmartViews 
 import { bindIntegrationAndWelcomeHandlers, openSettingsDialog, refreshSettingsCacheStats, syncSettingsForm } from '../components/settings/settingsAndWelcome.js';
 import { bindVaultHandlers } from '../components/settings/protectedVaultModal.js';
 import { bindRelatedHandlers, openRelatedDialog, runRelatedSearch } from '../components/quicklook/relatedFinderModal.js';
-import { applyQuickLookTransform, closeQuickLook, openQuickLook, renderQuickLookStage, setQuickLookBrightness, setQuickLookZoom, triageQuickLookBasket, triageQuickLookDelete } from '../components/quicklook/quicklookViewer.js';
+import { applyQuickLookTransform, closeQuickLook, openQuickLook, renderQuickLookStage, rotateQuickLookMedia, setQuickLookBrightness, setQuickLookZoom, triageQuickLookBasket, triageQuickLookDelete } from '../components/quicklook/quicklookViewer.js';
 import { resolveDragOp } from '../core/transferRulesEngine.js';
 import { hydrateInitData } from '../main.js';
-import { captureQuickLookFrame, getTrimVideoDuration, runQuickLookTrim, stepQuickLookVideoFrame, toggleQuickLookTrimBar, updateTrimDurationUi, updateTrimPlayheadUi, updateTrimPreviewBtnUi } from '../components/quicklook/quicklookVideoTools.js';
+import { captureQuickLookFrame, getTrimVideoDuration, isQuickLookFullscreen, runQuickLookTrim, setQuickLookFullscreen, stepQuickLookVideoFrame, toggleQuickLookFullscreen, toggleQuickLookTrimBar, toggleQuickLookVideoMute, toggleQuickLookVideoPlay, updateTrimDurationUi, updateTrimPlayheadUi, updateTrimPreviewBtnUi } from '../components/quicklook/quicklookVideoTools.js';
 import { saveActiveQuickLookText } from '../components/quicklook/quicklookTextTools.js';
 import { compressPathsToZip, extractZipQuickHere, extractZipToPicker, openZipManagerModal } from '../components/operations/zipManagerModal.js';
 import { createCustomShortcutInDir, createShortcutsInDir, createShortcutsToPicker } from '../components/operations/shortcutCreator.js';
 import { quickWatchFolder } from '../components/settings/activityLogModal.js';
 import { openCommandPalette } from '../components/palette/commandPalette.js';
 import { toggleDragShelfVisible } from '../components/sidebar/dragShelf.js';
+import { openFolderDiffModal } from '../components/operations/folderDiffModal.js';
+import { openFolderTreeModal } from '../components/operations/folderTreeModal.js';
 
 // ---------- Olay Dinleyicileri & Kısayollar ----------
 function bindEvents() {
@@ -76,21 +78,48 @@ function bindEvents() {
   $('btn-new-tab').onclick = () => createTab('PC', true);
   $('btn-back').onclick = () => {
     const tab = getActiveTab();
-    if (tab && tab.historyIndex > 0) {
+    if (!tab) return;
+    if (tab.viewType === 'analyzer') {
+      if (Array.isArray(tab.analyzerHistory) && tab.analyzerHistoryIndex > 0) {
+        tab.analyzerHistoryIndex--;
+        openAnalyzer(tab.analyzerHistory[tab.analyzerHistoryIndex], 'auto', { pushHistory: false });
+      } else {
+        navigateTo(tab.path || 'PC', { pushHistory: false, restoreScroll: true });
+      }
+      return;
+    }
+    if (tab.historyIndex > 0) {
       tab.historyIndex--;
       navigateTo(tab.history[tab.historyIndex], { pushHistory: false, restoreScroll: true });
     }
   };
   $('btn-forward').onclick = () => {
     const tab = getActiveTab();
-    if (tab && tab.historyIndex < tab.history.length - 1) {
+    if (!tab) return;
+    if (tab.viewType === 'analyzer') {
+      if (Array.isArray(tab.analyzerHistory) && tab.analyzerHistoryIndex < tab.analyzerHistory.length - 1) {
+        tab.analyzerHistoryIndex++;
+        openAnalyzer(tab.analyzerHistory[tab.analyzerHistoryIndex], 'auto', { pushHistory: false });
+      }
+      return;
+    }
+    if (tab.historyIndex < tab.history.length - 1) {
       tab.historyIndex++;
       navigateTo(tab.history[tab.historyIndex], { pushHistory: false, restoreScroll: true });
     }
   };
   $('btn-up').onclick = () => {
     const tab = getActiveTab();
-    if (!tab || tab.path === 'PC') return;
+    if (!tab) return;
+    if (tab.viewType === 'analyzer') {
+      const cleanA = String(tab.analyzerPath || '').trim().replace(/\\+$/, '');
+      if (!cleanA || /^[a-zA-Z]:$/.test(cleanA)) return;
+      const parentA = cleanA.substring(0, cleanA.lastIndexOf('\\'));
+      if (!parentA) return;
+      openAnalyzer(/^[a-zA-Z]:$/.test(parentA) ? parentA + '\\' : parentA, 'auto');
+      return;
+    }
+    if (tab.path === 'PC') return;
     if (tab.path === 'TRASH') return navigateTo('PC');
     const clean = tab.path.replace(/\\+$/, '');
     if (/^[a-zA-Z]:$/.test(clean)) return navigateTo('PC');
@@ -99,7 +128,12 @@ function bindEvents() {
   };
   $('btn-refresh').onclick = () => {
     const tab = getActiveTab();
-    if (tab) navigateTo(tab.path, { pushHistory: false, forceRefresh: true, preserveScroll: true });
+    if (!tab) return;
+    if (tab.viewType === 'analyzer') {
+      openAnalyzer(tab.analyzerPath || tab.path, 'live', { pushHistory: false });
+      return;
+    }
+    navigateTo(tab.path, { pushHistory: false, forceRefresh: true, preserveScroll: true });
   };
 
   // Adres Çubuğu Düzenleme
@@ -161,7 +195,7 @@ function bindEvents() {
   $('btn-cut').onclick = () => setClipboard('cut');
   $('btn-copy').onclick = () => setClipboard('copy');
   $('btn-paste').onclick = pasteToCurrentFolder;
-  $('btn-rename').onclick = renameSelected;
+  $('btn-rename').onclick = () => renameSelected();
   $('btn-delete').onclick = () => deleteSelected(false);
   const propsBtn = $('btn-properties');
   if (propsBtn) propsBtn.onclick = () => showPropertiesModal();
@@ -172,7 +206,7 @@ function bindEvents() {
   const propsDlg = $('properties-dialog');
   if (propsDlg) {
     propsDlg.addEventListener('close', () => {
-      propsReqSeq++;
+      bumpPropsReqSeq();
       api('/api/fs/properties/cancel', { method: 'POST', body: '{}', silentErrors: true }).catch(() => {});
     });
   }
@@ -222,13 +256,19 @@ function bindEvents() {
 
   $('view-mode').onchange = (e) => {
     state.viewMode = e.target.value;
-    state.globalViewMode = state.viewMode;
     const tab = getActiveTab();
-    if (state.settings.rememberFolderView !== false && tab && tab.path && tab.path !== 'PC' && tab.path !== 'TRASH') {
+    const isRealFolder = Boolean(tab && tab.path && tab.path !== 'PC' && tab.path !== 'TRASH');
+    if (state.settings.rememberFolderView !== false && isRealFolder) {
       state.folderViews[normalizeFolderKey(tab.path)] = state.viewMode;
       saveFolderViews();
+      if (state.settings.defaultViewMode === 'last') {
+        state.globalViewMode = state.viewMode;
+        saveUiPrefs();
+      }
+    } else {
+      state.globalViewMode = state.viewMode;
+      saveUiPrefs();
     }
-    saveUiPrefs();
     renderVirtualList();
     if (state.thumbMode === 'viewport' || state.thumbMode === 'all') scheduleThumbBatch();
   };
@@ -362,28 +402,72 @@ function bindEvents() {
   };
 
   // Analizör, Kopya Bulucu, Klasör Boyutları, Tarih Düzenleyici, Çift Panel & Sepet
+  window.showCustomContextMenu = showCustomContextMenu;
   const btnSaveSmart = $('btn-studio-save-smart');
   if (btnSaveSmart) {
     btnSaveSmart.onclick = async () => {
       const criteria = {};
-      const pat = $('flt-pattern')?.value.trim();
-      if (pat) criteria.nameContains = pat.replace(/\*/g, '').replace(/\.\*/g, '').trim();
-      const cat = $('flt-category')?.value;
-      if (cat && cat !== 'all') criteria.category = cat;
-      const extVal = $('flt-ext')?.value.trim();
-      if (extVal) criteria.extList = extVal.split(',').map((s) => s.trim()).filter(Boolean);
-      const minSz = Number($('flt-size-min')?.value || 0);
-      if (minSz > 0) criteria.minSize = minSz * Number($('flt-size-min-unit')?.value || 1048576);
-      const maxSz = Number($('flt-size-max')?.value || 0);
-      if (maxSz > 0) criteria.maxSize = maxSz * Number($('flt-size-max-unit')?.value || 1048576);
-      const tab = getActiveTab();
-      if (tab && tab.path && /^[a-zA-Z]:/.test(tab.path)) {
-        criteria.driveRoot = tab.path.slice(0, 3);
+      const pat = $('flt-pattern')?.value.trim() || '';
+      const isRegex = Boolean($('flt-regex')?.checked);
+      if (pat) {
+        criteria.pattern = pat;
+        if (isRegex) criteria.isRegex = true;
+        const plain = pat.replace(/\*/g, '').replace(/\.\*/g, '').trim();
+        if (plain) criteria.nameContains = plain;
+      } else if (isRegex) {
+        criteria.isRegex = true;
       }
+      const numMinRaw = $('flt-num-min')?.value ?? '';
+      const numMaxRaw = $('flt-num-max')?.value ?? '';
+      if (numMinRaw !== '') criteria.numMin = Number(numMinRaw);
+      if (numMaxRaw !== '') criteria.numMax = Number(numMaxRaw);
+
+      const dateMin = $('flt-date-min')?.value.trim() || '';
+      const dateMax = $('flt-date-max')?.value.trim() || '';
+      if (dateMin) criteria.dateMin = dateMin;
+      if (dateMax) criteria.dateMax = dateMax;
+
+      const sizeMinVal = $('flt-size-min')?.value ?? '';
+      const sizeMinUnit = $('flt-size-min-unit')?.value || '1048576';
+      if (sizeMinVal !== '' && Number(sizeMinVal) >= 0) {
+        criteria.sizeMinVal = String(sizeMinVal);
+        criteria.sizeMinUnit = String(sizeMinUnit);
+        criteria.minSize = Number(sizeMinVal) * Number(sizeMinUnit);
+      }
+      const sizeMaxVal = $('flt-size-max')?.value ?? '';
+      const sizeMaxUnit = $('flt-size-max-unit')?.value || '1048576';
+      if (sizeMaxVal !== '' && Number(sizeMaxVal) >= 0) {
+        criteria.sizeMaxVal = String(sizeMaxVal);
+        criteria.sizeMaxUnit = String(sizeMaxUnit);
+        criteria.maxSize = Number(sizeMaxVal) * Number(sizeMaxUnit);
+      }
+
+      const cat = $('flt-category')?.value || 'all';
+      if (cat && cat !== 'all') criteria.category = cat;
+
+      const extVal = $('flt-ext')?.value.trim() || '';
+      if (extVal) {
+        criteria.ext = extVal;
+        criteria.extList = extVal.split(',').map((s) => s.trim()).filter(Boolean);
+      }
+
+      const rowMinRaw = $('flt-row-min')?.value ?? '';
+      const rowMaxRaw = $('flt-row-max')?.value ?? '';
+      if (rowMinRaw !== '') criteria.rowMin = Number(rowMinRaw);
+      if (rowMaxRaw !== '') criteria.rowMax = Number(rowMaxRaw);
+
+      if (Object.keys(criteria).length === 0) {
+        toast('Kaydetmek için önce en az bir filtre kriteri girin', 'error');
+        return;
+      }
+
+      const defaultName = pat
+        || (dateMin && dateMax ? `${dateMin} – ${dateMax}` : (dateMin || dateMax))
+        || (cat !== 'all' ? `${cat} Görünümü` : 'Özel Akıllı Görünüm');
       const res = await showPromptModal({
         title: '✨ Akıllı Klasör Olarak Kaydet',
-        desc: 'Geçerli filtre kriterleri sol menüdeki Akıllı Klasörler altına sanal klasör olarak eklenecek:',
-        fields: [{ name: 'name', label: 'Klasör Adı', value: pat || (cat && cat !== 'all' ? `${cat} Görünümü` : 'Özel Akıllı Görünüm') }],
+        desc: 'Geçerli filtre kriterleri sol menüdeki Akıllı Klasörler altına kaydedilecek:',
+        fields: [{ name: 'name', label: 'Klasör Adı', value: defaultName }],
         okText: 'Kaydet',
       });
       if (!res || !res.name.trim()) return;
@@ -418,6 +502,23 @@ function bindEvents() {
     const tab = getActiveTab();
     navigateTo(tab ? tab.path : 'PC', { pushHistory: false });
   };
+  updateAnalyzerSubfolderHint();
+  const btnAnalyzerToggleClick = $('btn-analyzer-toggle-click-mode');
+  if (btnAnalyzerToggleClick) {
+    btnAnalyzerToggleClick.onclick = () => {
+      const next = state.settings.analyzerSubfolderDrilldown === false;
+      state.settings.analyzerSubfolderDrilldown = next;
+      saveAppSettings();
+      syncSettingsForm();
+      updateAnalyzerSubfolderHint();
+      toast(
+        next
+          ? 'Analizde alt klasöre tıklayınca canlı analiz açılacak'
+          : 'Analizde alt klasöre tıklayınca klasör açılacak',
+        'success'
+      );
+    };
+  }
 
   $('btn-folder-sizes').onclick = (e) => calculateCurrentFolderSizes(Boolean(e?.shiftKey));
   $('btn-organize-date').onclick = organizeCurrentFolderByDate;
@@ -506,6 +607,7 @@ function bindEvents() {
   };
   bindCustomPathSetting('set-startup-mode', 'set-startup-custom-row', 'set-startup-path', 'btn-set-startup-browse', 'startupMode', 'startupPath');
   setBind('set-click-mode', 'clickMode');
+  setBind('set-analyzer-drilldown', 'analyzerSubfolderDrilldown', true, () => updateAnalyzerSubfolderHint());
   setBind('set-trash-confirm', 'trashConfirmMode');
   setBind('set-auto-close-proc', 'autoCloseProcessModal', true);
   setBind('set-default-thumb', 'defaultThumbMode', false, () => {
@@ -519,6 +621,16 @@ function bindEvents() {
   bindCustomPathSetting('set-trim-save-mode', 'set-trim-save-custom-row', 'set-trim-save-dir', 'btn-set-trim-save-browse', 'trimSaveMode', 'trimSaveDir');
   setBind('set-video-autoplay', 'videoAutoplay', true);
   setBind('set-video-loop', 'videoLoop', true);
+  setBind('set-video-dblclick-fs', 'videoDblClickFullscreen', true);
+  const qlFsChk = $('ql-dblclick-fs-chk');
+  if (qlFsChk) {
+    qlFsChk.onchange = (e) => {
+      state.settings.videoDblClickFullscreen = Boolean(e.target.checked);
+      const setChk = $('set-video-dblclick-fs');
+      if (setChk) setChk.checked = state.settings.videoDblClickFullscreen;
+      saveAppSettings();
+    };
+  }
 
   const btnClearThumbs = $('btn-set-clear-thumbs');
   if (btnClearThumbs) {
@@ -575,6 +687,7 @@ function bindEvents() {
   }
 
   $('btn-dual-pane').onclick = toggleDualPane;
+  $('btn-folder-diff').onclick = () => openFolderDiffModal();
   $('btn-close-dual').onclick = toggleDualPane;
   $('dual-btn-back').onclick = () => {
     if (state.dualHistoryIdx > 0) {
@@ -618,10 +731,43 @@ function bindEvents() {
     await api('/api/fs/action', { method: 'POST', body: JSON.stringify({ action: 'mkdir', parentDir: state.dualPath, name: res.name.trim() }) });
     navigateDual(state.dualPath, false);
   };
+  const dualCompareBtn = $('dual-btn-compare');
+  if (dualCompareBtn) {
+    dualCompareBtn.onclick = () => {
+      const tab = getActiveTab();
+      const leftPath = tab && tab.path !== 'PC' && tab.path !== 'TRASH' ? tab.path : '';
+      openFolderDiffModal({ leftPath, rightPath: state.dualPath || '', autoRun: true });
+    };
+  }
 
   $('btn-basket').onclick = () => $('basket-drawer').classList.toggle('hidden');
   $('btn-close-basket').onclick = () => $('basket-drawer').classList.add('hidden');
-  $('btn-basket-clear').onclick = () => { state.basket.clear(); renderBasket(); };
+  const chkBasketAll = $('chk-basket-select-all');
+  if (chkBasketAll) {
+    chkBasketAll.onchange = (e) => {
+      if (e.target.checked) {
+        for (const p of state.basket.keys()) state.basketSelectedPaths.add(p);
+      } else {
+        state.basketSelectedPaths.clear();
+      }
+      renderBasket();
+    };
+  }
+  const btnBasketRemoveSel = $('btn-basket-remove-sel');
+  if (btnBasketRemoveSel) {
+    btnBasketRemoveSel.onclick = () => {
+      for (const p of Array.from(state.basketSelectedPaths)) {
+        state.basket.delete(p);
+      }
+      state.basketSelectedPaths.clear();
+      renderBasket();
+    };
+  }
+  $('btn-basket-clear').onclick = () => {
+    state.basket.clear();
+    state.basketSelectedPaths.clear();
+    renderBasket();
+  };
   $('btn-basket-move-here').onclick = () => transferBasketTo(getActiveTab()?.path, 'move');
   $('btn-basket-copy-here').onclick = () => transferBasketTo(getActiveTab()?.path, 'copy');
   const bMoveDual = $('btn-basket-move-dual');
@@ -943,6 +1089,13 @@ function bindEvents() {
       !multi && !first.isDir ? { label: '📅 Aynı Gündeki Dosyaları Göster', onClick: () => runRelatedSearch({ item: first, mode: 'sameDay', scope: 'folder', sameCategoryOnly: 'media' }) } : null,
       first.isDir ? { label: '📑 Yeni Sekmede Aç', onClick: () => createTab(first.path, true) } : null,
       first.isDir ? { label: '📊 Bu Klasörü Analiz Et', onClick: () => openAnalyzer(first.path) } : null,
+      !multi && first.isDir ? { label: '🌳 Ağacı Çıkar (Tree)...', onClick: () => openFolderTreeModal(first.path) } : null,
+      sel.length === 2 && sel[0].isDir && sel[1].isDir
+        ? { label: '⚖️ Bu 2 Klasörü Karşılaştır', bold: true, onClick: () => openFolderDiffModal({ leftPath: sel[0].path, rightPath: sel[1].path, autoRun: true }) }
+        : null,
+      !multi && first.isDir
+        ? { label: '⚖️ Bu Klasörü Karşılaştır...', onClick: () => openFolderDiffModal({ leftPath: first.path, rightPath: state.dualOpen ? state.dualPath : '' }) }
+        : null,
       { sep: true },
       { label: inBasket ? '🧺 Sepetten Çıkar' : '🧺 Sepete Ekle', shortcut: 'B', onClick: () => toggleSelectedInBasket() },
       first.isDir ? { label: '📌 Sol Menüye Sabitle', onClick: () => togglePin(first.path, first.name, false) } : null,
@@ -1059,6 +1212,8 @@ function bindEvents() {
       { label: '📌 Sol Menüye Sabitle', onClick: () => togglePin(tab.path, getFolderTitle(tab.path), false) },
       { label: '👁️ Bu Klasörü İzle (Logla)', onClick: () => quickWatchFolder(tab.path) },
       { label: '📊 Bu Klasörü Analiz Et', onClick: () => openAnalyzer(tab.path) },
+      { label: '🌳 Klasör Ağacını Çıkar (Tree)...', onClick: () => openFolderTreeModal(tab.path) },
+      { label: '⚖️ Bu Klasörü Karşılaştır...', onClick: () => openFolderDiffModal({ leftPath: tab.path, rightPath: state.dualOpen ? state.dualPath : '', autoRun: Boolean(state.dualOpen && state.dualPath) }) },
       { label: 'ℹ️ Klasör Bilgisi / Özellikler', shortcut: 'Alt+Enter', onClick: () => showPropertiesModal([tab.path]) },
     ];
   }
@@ -1066,7 +1221,7 @@ function bindEvents() {
   document.addEventListener('contextmenu', (e) => {
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (e.target && e.target.closest('.errors-logs-tail, .errors-list, .diag-env-bar, .proc-log-list, .props-val-copy, #errors-dialog, #properties-dialog, #settings-dialog, #vault-dialog, #activity-log-dialog, #folder-picker-dialog, #zip-dialog, #ql-text-editor')) {
+    if (e.target && e.target.closest('.errors-logs-tail, .errors-list, .diag-env-bar, .proc-log-list, .props-val-copy, #errors-dialog, #properties-dialog, #settings-dialog, #vault-dialog, #activity-log-dialog, #folder-diff-dialog, #folder-tree-dialog, #ffmpeg-setup-dialog, #folder-picker-dialog, #zip-dialog, #ql-text-editor')) {
       return;
     }
     e.preventDefault();
@@ -1085,6 +1240,10 @@ function bindEvents() {
         { label: '◀ Önceki', shortcut: '←', disabled: state.qlIndex <= 0, onClick: () => $('btn-ql-prev').click() },
         { label: 'Sonraki ▶', shortcut: '→', disabled: state.qlIndex >= state.qlMediaItems.length - 1, onClick: () => $('btn-ql-next').click() },
         { label: '🔍 Yakınlaştırmayı Sıfırla (%100)', shortcut: '0', disabled: state.qlZoom <= 1.01, onClick: () => setQuickLookZoom(1) },
+        ...(item.category === 'image' || item.category === 'video' ? [
+          { label: '↻ Sağa Döndür (+90° Kalıcı)', shortcut: 'R', onClick: () => rotateQuickLookMedia(90) },
+          { label: '↺ Sola Döndür (-90° Kalıcı)', shortcut: 'Shift+R', onClick: () => rotateQuickLookMedia(-90) },
+        ] : []),
         { sep: true },
         { label: '🗑️ Çöpe At', shortcut: 'Del', danger: true, onClick: () => triageQuickLookDelete(false) },
         { label: '🔥 Kalıcı Sil', shortcut: 'Shift+Del', danger: true, onClick: () => triageQuickLookDelete(true) },
@@ -1140,6 +1299,7 @@ function bindEvents() {
         showCustomContextMenu(e, [
           multiCount === 1 ? { label: isDir ? '📂 Sağ Panelde Aç' : '🚀 Varsayılan Uygulamada Aç', bold: true, onClick: () => (isDir ? navigateDual(p) : openExternally(p)) } : null,
           multiCount === 1 && isDir ? { label: '📑 Sol Sekmede Aç', onClick: () => navigateTo(p) } : null,
+          multiCount === 1 && isDir ? { label: '🌳 Ağacı Çıkar (Tree)...', onClick: () => openFolderTreeModal(p) } : null,
           multiCount === 1 && !isDir ? { label: '👁️ Hızlı Önizle', onClick: () => openQuickLook(dualItem, state.dualItems) } : null,
           multiCount === 1 ? { sep: true } : null,
           leftCanReceive ? { label: `⬅ Sol Panele Taşı${countTag}`, onClick: () => enqueueTransfer('move', dualSelPaths, tab.path) } : null,
@@ -1170,6 +1330,7 @@ function bindEvents() {
           { label: '📥 Buraya Yapıştır', shortcut: 'Ctrl+V', onClick: () => pasteToCurrentFolder(state.dualPath) },
           { label: '📁 Yeni Klasör', onClick: () => $('dual-btn-mkdir').click() },
           { label: '🔄 Yenile', onClick: () => navigateDual(state.dualPath, false) },
+          { label: '🌳 Klasör Ağacını Çıkar (Tree)...', onClick: () => openFolderTreeModal(state.dualPath) },
           { label: '📂 Bulunduğu Yeri Aç', onClick: () => revealInExplorer(state.dualPath) },
           { label: 'ℹ️ Klasör Bilgisi / Özellikler', onClick: () => showPropertiesModal([state.dualPath]) },
         ]);
@@ -1205,6 +1366,7 @@ function bindEvents() {
             { sep: true },
             { label: isPinned ? '📌 Sabitlemeyi Kaldır' : '📌 Sabitle', onClick: () => togglePin(p, getFolderTitle(p), isPinned) },
             { label: '📊 Disk / Klasör Analizi', onClick: () => openAnalyzer(p) },
+            { label: '🌳 Ağacı Çıkar (Tree)...', onClick: () => openFolderTreeModal(p) },
             { label: '📂 Bulunduğu Yeri Aç (Gezgin)', onClick: () => revealInExplorer(p) },
             { label: '🔗 Yolu Kopyala', onClick: () => { navigator.clipboard.writeText(p); toast('Yol kopyalandı'); } },
             { label: 'ℹ️ Özellikler / Toplam Boyut', onClick: () => showPropertiesModal([p]) },
@@ -1250,6 +1412,7 @@ function bindEvents() {
         showCustomContextMenu(e, [
           { label: '📂 Klasörü Aç', bold: true, onClick: () => navigateTo(p) },
           { label: '📑 Yeni Sekmede Aç', onClick: () => createTab(p, true) },
+          { label: '🌳 Ağacı Çıkar (Tree)...', onClick: () => openFolderTreeModal(p) },
           { label: '📂 Bulunduğu Yeri Aç (Gezgin)', onClick: () => revealInExplorer(p) },
           { label: '🔗 Yolu Kopyala', onClick: () => { navigator.clipboard.writeText(p); toast('Yol kopyalandı'); } },
           { label: 'ℹ️ Klasör Bilgisi / Özellikler', onClick: () => showPropertiesModal([p]) },
@@ -1277,8 +1440,23 @@ function bindEvents() {
       showCustomContextMenu(e, [
         { label: '📂 Aç', bold: true, onClick: () => navigateTo(p) },
         { label: '📑 Yeni Sekmede Aç', onClick: () => createTab(p, true) },
+        p !== 'TRASH' ? { label: '🌳 Ağacı Çıkar (Tree)...', onClick: () => openFolderTreeModal(p) } : null,
         p !== 'TRASH' ? { label: '📂 Windows Gezgini\'nde Aç', onClick: () => revealInExplorer(p) } : null,
         p !== 'TRASH' ? { label: 'ℹ️ Klasör Bilgisi / Özellikler', onClick: () => showPropertiesModal([p]) } : null,
+      ]);
+      return;
+    }
+
+    const driveCard = e.target.closest('.drive-card[data-path]');
+    if (driveCard) {
+      const p = driveCard.dataset.path;
+      showCustomContextMenu(e, [
+        { label: '💽 Sürücüyü Aç', bold: true, onClick: () => navigateTo(p) },
+        { label: '📑 Yeni Sekmede Aç', onClick: () => createTab(p, true) },
+        { label: '📊 Neler Dolduruyor? (Analiz)', onClick: () => openAnalyzer(p) },
+        { label: '🌳 Disk Ağacını Çıkar (Tree)...', onClick: () => openFolderTreeModal(p) },
+        { label: '⚡ Hızlı İndeksle', onClick: () => startBackgroundIndex(p) },
+        { label: 'ℹ️ Sürücü Özellikleri', onClick: () => showPropertiesModal([p]) },
       ]);
       return;
     }
@@ -1308,6 +1486,23 @@ function bindEvents() {
   if ($('btn-ql-capture')) $('btn-ql-capture').onclick = captureQuickLookFrame;
   if ($('btn-ql-trim-toggle')) $('btn-ql-trim-toggle').onclick = toggleQuickLookTrimBar;
   if ($('btn-ql-trim-close')) $('btn-ql-trim-close').onclick = () => $('ql-trim-bar')?.classList.add('hidden');
+  window.addEventListener('ld:open-quicklook-file', (e) => {
+    const filePath = e?.detail?.path;
+    if (!filePath) return;
+    const name = String(filePath).split(/[/\\]/).pop() || filePath;
+    const dot = name.lastIndexOf('.');
+    const ext = dot > 0 ? name.slice(dot).toLowerCase() : '.mp4';
+    const qlItem = {
+      path: filePath,
+      name,
+      isDir: false,
+      ext,
+      size: Number(e?.detail?.size) || 0,
+      mtime: Date.now(),
+      category: 'video',
+    };
+    openQuickLook(qlItem, [qlItem]);
+  });
   if ($('btn-ql-set-start')) {
     $('btn-ql-set-start').onclick = () => {
       const vid = $('ql-stage')?.querySelector('video');
@@ -1397,6 +1592,8 @@ function bindEvents() {
   $('btn-ql-zoom-in').onclick = () => setQuickLookZoom(state.qlZoom * 1.25);
   $('btn-ql-zoom-out').onclick = () => setQuickLookZoom(state.qlZoom / 1.25);
   $('btn-ql-zoom-reset').onclick = () => setQuickLookZoom(1);
+  if ($('btn-ql-rotate-cw')) $('btn-ql-rotate-cw').onclick = () => rotateQuickLookMedia(90);
+  if ($('btn-ql-rotate-ccw')) $('btn-ql-rotate-ccw').onclick = () => rotateQuickLookMedia(-90);
   const brRange = $('ql-brightness-range');
   const brReset = $('btn-ql-bright-reset');
   if (brRange) brRange.oninput = (e) => setQuickLookBrightness(e.target.value);
@@ -1439,7 +1636,6 @@ function bindEvents() {
 
   qlStage.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || state.qlZoom <= 1.01) return;
-    if (e.target.tagName === 'VIDEO' && e.offsetY > e.target.clientHeight - 44) return;
     e.preventDefault();
     qlPanning = true;
     qlPanMoved = false;
@@ -1468,8 +1664,31 @@ function bindEvents() {
       e.preventDefault();
       e.stopPropagation();
       qlPanMoved = false;
+      return;
+    }
+    if (e.target.tagName === 'VIDEO') {
+      toggleQuickLookVideoPlay(true);
     }
   }, true);
+  qlStage.addEventListener('dblclick', (e) => {
+    const hasVid = Boolean(qlStage.querySelector('video'));
+    if (e.target.tagName === 'VIDEO' || (e.target === qlStage && hasVid)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (state.settings.videoDblClickFullscreen) {
+        toggleQuickLookFullscreen();
+      }
+    }
+  }, true);
+  document.addEventListener('fullscreenchange', () => {
+    if (!window.chrome?.webview && $('quicklook-dialog')?.open && !document.fullscreenElement && isQuickLookFullscreen()) {
+      setQuickLookFullscreen(false, true);
+    }
+    if ($('quicklook-dialog')?.open) setTimeout(applyQuickLookTransform, 50);
+  });
+  window.addEventListener('ql-fs-changed', () => {
+    if ($('quicklook-dialog')?.open) setTimeout(applyQuickLookTransform, 50);
+  });
   {
     const outsideDialog = (e, dlg) => {
       const r = dlg.getBoundingClientRect();
@@ -1527,13 +1746,21 @@ function bindEvents() {
       }
       if (e.key === 'Escape' || e.key === ' ') {
         e.preventDefault();
-        closeQuickLook();
+        if (e.key === 'Escape' && isQuickLookFullscreen()) {
+          setQuickLookFullscreen(false);
+        } else {
+          closeQuickLook();
+        }
       } else if (e.key === 'ArrowLeft') $('btn-ql-prev').click();
       else if (e.key === 'ArrowRight') $('btn-ql-next').click();
       else if (e.key === '+' || e.key === '=') { e.preventDefault(); setQuickLookZoom(state.qlZoom * 1.25); }
       else if (e.key === '-') { e.preventDefault(); setQuickLookZoom(state.qlZoom / 1.25); }
       else if (e.key === '0') { e.preventDefault(); setQuickLookZoom(1); }
       else if (e.key.toLowerCase() === 'b') { e.preventDefault(); triageQuickLookBasket(); }
+      else if (e.key.toLowerCase() === 'r') { e.preventDefault(); rotateQuickLookMedia(e.shiftKey ? -90 : 90); }
+      else if (e.key.toLowerCase() === 'k') { e.preventDefault(); toggleQuickLookVideoPlay(true); }
+      else if (e.key.toLowerCase() === 'f' && qlStage.querySelector('video')) { e.preventDefault(); toggleQuickLookFullscreen(); }
+      else if (e.key.toLowerCase() === 'm') { e.preventDefault(); toggleQuickLookVideoMute(); }
       else if (e.key.toLowerCase() === 's') { e.preventDefault(); captureQuickLookFrame(); }
       else if (!isInput && (e.key === ',' || e.key === '<')) { e.preventDefault(); stepQuickLookVideoFrame(e.shiftKey ? -5 : -1); }
       else if (!isInput && (e.key === '.' || e.key === '>')) { e.preventDefault(); stepQuickLookVideoFrame(e.shiftKey ? 5 : 1); }
@@ -1549,6 +1776,11 @@ function bindEvents() {
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       toggleDragShelfVisible();
+      return;
+    }
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      openFolderDiffModal();
       return;
     }
 

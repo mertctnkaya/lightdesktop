@@ -151,6 +151,51 @@ function saveAppSettings() {
   } catch {}
 }
 
+const SESSION_STATE_KEY = 'ld_session_state';
+
+function saveSessionState() {
+  if (!Array.isArray(state.tabs) || state.tabs.length === 0) return;
+  try {
+    const activeIdx = Math.max(0, state.tabs.findIndex((t) => t.id === state.activeTabId));
+    const tabsPayload = state.tabs.slice(0, 24).map((t) => {
+      const hist = Array.isArray(t.history) && t.history.length > 0 ? t.history.slice(-25) : [t.path || 'PC'];
+      const histDrop = Math.max(0, (Array.isArray(t.history) ? t.history.length : 1) - hist.length);
+      const histIdx = Math.max(0, Math.min(hist.length - 1, (Number(t.historyIndex) || 0) - histDrop));
+      const aHist = Array.isArray(t.analyzerHistory) ? t.analyzerHistory.slice(-25) : [];
+      const aDrop = Math.max(0, (Array.isArray(t.analyzerHistory) ? t.analyzerHistory.length : 0) - aHist.length);
+      const aIdx = aHist.length > 0
+        ? Math.max(0, Math.min(aHist.length - 1, (Number(t.analyzerHistoryIndex) || 0) - aDrop))
+        : -1;
+      return {
+        path: t.path || 'PC',
+        viewType: t.viewType === 'analyzer' ? 'analyzer' : 'explorer',
+        analyzerPath: t.analyzerPath || '',
+        history: hist,
+        historyIndex: histIdx,
+        analyzerHistory: aHist,
+        analyzerHistoryIndex: aIdx,
+        scrollTop: Math.max(0, Math.round(Number(t.scrollTop) || 0)),
+      };
+    });
+    localStorage.setItem(SESSION_STATE_KEY, JSON.stringify({
+      tabs: tabsPayload,
+      activeTabIndex: activeIdx,
+      dualOpen: Boolean(state.dualOpen),
+      dualPath: state.dualPath || '',
+    }));
+  } catch {}
+}
+
+function loadSessionState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SESSION_STATE_KEY) || 'null');
+    if (!raw || !Array.isArray(raw.tabs) || raw.tabs.length === 0) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
 function applyAppSettings() {
   const s = state.settings;
   const root = document.documentElement;
@@ -181,6 +226,13 @@ function loadUiPrefs() {
     if (rawSet && typeof rawSet === 'object') {
       state.settings = { ...DEFAULT_APP_SETTINGS, ...rawSet };
     }
+    if (!localStorage.getItem('ld_mig_default_view_v2')) {
+      if (state.settings.defaultViewMode === 'last' && state.settings.rememberFolderView !== false) {
+        state.settings.defaultViewMode = 'list';
+        saveAppSettings();
+      }
+      localStorage.setItem('ld_mig_default_view_v2', '1');
+    }
   } catch {}
   if (state.settings.defaultThumbMode && $('thumb-mode')?.querySelector(`option[value="${state.settings.defaultThumbMode}"]`)) {
     state.thumbMode = state.settings.defaultThumbMode;
@@ -201,8 +253,11 @@ function loadUiPrefs() {
     const p = JSON.parse(raw);
     if (p.viewMode && $('view-mode').querySelector(`option[value="${p.viewMode}"]`)) {
       state.globalViewMode = p.viewMode;
-      state.viewMode = p.viewMode;
-      $('view-mode').value = p.viewMode;
+      const initView = (state.settings.defaultViewMode && state.settings.defaultViewMode !== 'last')
+        ? state.settings.defaultViewMode
+        : p.viewMode;
+      state.viewMode = initView;
+      $('view-mode').value = initView;
     }
     if (p.sortBy && $('sort-by').querySelector(`option[value="${p.sortBy}"]`)) {
       state.sortBy = p.sortBy;
@@ -230,6 +285,7 @@ function loadUiPrefs() {
 
 export {
   applyAppSettings,
+  loadSessionState,
   loadUiPrefs,
   recordRecentFile,
   recordRecentFolder,
@@ -237,6 +293,7 @@ export {
   restoreWindowBounds,
   saveAppSettings,
   saveDashHistory,
+  saveSessionState,
   saveUiPrefs,
   setupWindowBoundsPersistence,
 };

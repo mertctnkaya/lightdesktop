@@ -5,7 +5,7 @@ import { toast } from '../shared/toast.js';
 import { getActiveTab, getFolderTitle, navigateTo, updateTrashBadge, updateUndoButton } from '../navigation/tabsAndRouter.js';
 import { state } from '../../store/appState.js';
 import { findAndRenderDuplicates, pollIndexStatus } from '../analyzer/analyzerAndDuplicates.js';
-import { navigateDual, renderBasket } from './basketAndDualPane.js';
+import { navigateDual, renderBasket, syncRenamedPathsInBasket } from './basketAndDualPane.js';
 
 // ---------- Windows Tarzı İşlem Merkezi, Arka Plan Dock & Hata Merkezi ----------
 const procModalState = {
@@ -493,9 +493,13 @@ async function pollTransferStatus() {
 
     if (finishedCandidate && finishedCandidate.finishedAt && finishedCandidate.id !== procModalState.lastHandledFinishedId) {
       procModalState.lastHandledFinishedId = finishedCandidate.id;
-      if (finishedCandidate.op === 'delete' || (finishedCandidate.op === 'move' && finishedCandidate.status !== 'cancelled')) {
+      if (finishedCandidate.op === 'batchRename' && Array.isArray(finishedCandidate.renamedPairs) && finishedCandidate.renamedPairs.length > 0) {
+        syncRenamedPathsInBasket(finishedCandidate.renamedPairs);
+      }
+      if (finishedCandidate.op === 'delete' || ((finishedCandidate.op === 'move' || finishedCandidate.op === 'copy') && finishedCandidate.status !== 'cancelled')) {
         for (const p of finishedCandidate.sources || []) {
           state.basket.delete(p);
+          state.basketSelectedPaths.delete(p);
           state.selectedPaths.delete(p);
         }
         renderBasket();
